@@ -80,7 +80,7 @@ namespace UnityMCP.Editor.Tests
         [Test]
         public void AutoLevelSkipsEditorWhenStaticIsExact()
         {
-            JObject data = Data(new AssetImpactCommand.Request { Op = "find_references", Kind = "type", Type = "NoSuchTypeAnywhere", Paths = "Assets/NexusUnity/Editor/Commands", Level = "auto" });
+            JObject data = Data(new AssetImpactCommand.Request { Op = "find_references", Kind = "type", Type = "NoSuchTypeAnywhere", Paths = "Assets", Level = "auto" });
             Assert.IsNull(data["editor"], data.ToString());
         }
 

@@ -4,7 +4,7 @@ Thank you for helping improve Nexus Unity. This package is intended to stay smal
 
 ## Scope
 
-Public package code lives under `Assets/NexusUnity`.
+Public package code lives at the repository root. To work on it, install it into a Unity project with a local path (`"com.forkhorizon.nexus.unity": "file:/path/to/NexusUnity"` plus `"testables": ["com.forkhorizon.nexus.unity"]` in `Packages/manifest.json`), or run `scripts/unity-test.sh <unity-version>` to compile and test it in a throwaway project.
 
 Before changing package behavior, check the relevant docs:
 

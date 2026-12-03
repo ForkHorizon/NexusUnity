@@ -238,7 +238,7 @@ namespace UnityMCP.Editor.Tests
         {
             string[] fallbacks =
             {
-                Path.Combine(UnityEngine.Application.dataPath, "NexusUnity", "Editor", "Commands"),
+                Path.Combine(TestPaths.PackageRoot, "Editor", "Commands"),
                 Path.Combine(UnityEngine.Application.dataPath, "..", "Packages", "com.forkhorizon.nexus.unity", "Editor", "Commands")
             };
             foreach (string path in fallbacks)

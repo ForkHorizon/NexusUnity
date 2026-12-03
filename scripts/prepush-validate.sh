@@ -327,11 +327,13 @@ resolve_unity_project_root() {
   fi
 
   local candidate
-  candidate=$(cd "$PACKAGE_ROOT/../.." && pwd)
-  if [[ -f "$candidate/ProjectSettings/ProjectVersion.txt" ]]; then
-    printf '%s\n' "$candidate"
-    return
-  fi
+  # Sibling harness (workspace layout), then the legacy Assets/NexusUnity layout.
+  for candidate in "$PACKAGE_ROOT/../Harness" "$PACKAGE_ROOT/../.."; do
+    if [[ -f "$candidate/ProjectSettings/ProjectVersion.txt" ]]; then
+      (cd "$candidate" && pwd)
+      return
+    fi
+  done
 
   fail "Unable to find Unity project root. Set NEXUS_UNITY_PROJECT_ROOT before running local integration validation."
 }
