@@ -5,6 +5,7 @@ All notable public changes to Nexus Unity are documented here.
 ## [Unreleased]
 
 ### Added
+- `scripts/unity-test.sh [VERSION|all] [TEST_FILTER]` compiles the package and runs its EditMode tests in a throwaway project per installed Unity version, installed the way consumers install it.
 - `nexus.asset_impact` (alias `nexus_asset_impact`, CLI `unity command nexus asset_impact`, read-only): static C# <-> Unity YAML impact over every text prefab, Prefab Variant, scene, ScriptableObject and AnimationClip, loaded or not. `find_references` lists each stored value of a field per asset and object (component values, variant / nested prefab / scene-instance overrides, curve bindings) against the C# default; `analyze_change_impact` reports what a field rename or type change, method rename, script delete or type move breaks, with `[FormerlySerializedAs]` hints; `validate_asset_integrity` finds Missing Scripts, dangling guids and broken UnityEvent bindings that `unity vcs hooks` does not. Binary and unparsable assets are listed as `skipped` / `unknown`; `Error` is only reported with `exact` confidence.
 - Raw `find_references` accepts `symbol: {kind, type, name}` and then returns the `nexus.asset_impact` envelope. The target mode is unchanged.
 - MCP bridge: `unity_search_manager` `references` accepts `symbol` (or `kind`/`type`/`name`) for the static scan, and the new `impact` strategy runs `analyze_change_impact`; `unity_lint_project` takes `scope: "assets"` for the asset integrity check.
@@ -22,6 +23,7 @@ All notable public changes to Nexus Unity are documented here.
 - The `Integrations` client installers (`MCPCliInstaller`) are frozen and maintenance-only. With `com.unity.pipeline` 1.0.0+, use `unity setup <client>` and `unity mcp configure <client>`.
 
 ### Fixed
+- Package development no longer assumes the package is embedded at `Assets/NexusUnity`. With a local `file:` install, `unity_lint_project` audits the package itself, the MCP bridge reads the auth token from `NEXUS_UNITY_PROJECT_ROOT/Library` when set, and the EditMode tests locate package sources through `PackageInfo`.
 - `unity_editor_controller` `run_tests_wait` no longer fails with `Unity Server unreachable` partway through a run. The package EditMode tests stop and restart the server, so polling briefly lost the connection and returned that error. The bridge now keeps polling until results appear or `timeout_seconds` ends; a timeout reports the last connection error as `last_error`.
 - `com.unity.pipeline` versions with any SemVer pre-release suffix (for example `1.0.0-pre.1`) now count as pre-release. Before, only `exp`, `preview`, `alpha`, and `beta` did.
 - Removed the `CS0618` warning for `EditorUtility.InstanceIDToObject` in capture target resolution on Unity 6000.3+.

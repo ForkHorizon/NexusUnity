@@ -138,7 +138,7 @@ namespace UnityMCP.Editor.Tests
         [Test]
         public void PipelineProjection_ReturnsEnvelopeType()
         {
-            string path = Path.Combine(Application.dataPath, "NexusUnity", "Editor", "Pipeline", "NexusPipelineCommands.cs");
+            string path = Path.Combine(TestPaths.PackageRoot, "Editor", "Pipeline", "NexusPipelineCommands.cs");
             if (!File.Exists(path))
             {
                 path = Path.Combine(

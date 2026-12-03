@@ -208,7 +208,7 @@ namespace UnityMCP.Editor.Tests
         [Test]
         public void UnknownOpIsInvalidArgument()
         {
-            NexusCommandEnvelope envelope = AssetImpactCommand.ExecuteEnveloped(new AssetImpactCommand.Request { Op = "delete_everything", Paths = "Assets/NexusUnity/Tests/Fixtures~" });
+            NexusCommandEnvelope envelope = AssetImpactCommand.ExecuteEnveloped(new AssetImpactCommand.Request { Op = "delete_everything", Paths = "Assets" });
             Assert.IsFalse(envelope.Ok);
             Assert.AreEqual(NexusCommandCodes.InvalidArgument, envelope.Error.Code);
         }

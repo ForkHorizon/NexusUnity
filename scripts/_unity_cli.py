@@ -14,9 +14,13 @@ import sys
 from functools import cache
 from pathlib import Path
 
-PROJ = Path(__file__).resolve().parents[3]  # Unity project root from Assets/NexusUnity/scripts
-if not (PROJ / "Assets").exists():
-    sys.exit("Run from Assets/NexusUnity/scripts inside a Unity project (Assets/ not found at " + str(PROJ) + ").")
+# Unity project root: NEXUS_UNITY_PROJECT_ROOT, else a sibling Harness/, else the legacy Assets/NexusUnity layout.
+_PKG = Path(__file__).resolve().parents[1]
+_ENV_ROOT = os.environ.get("NEXUS_UNITY_PROJECT_ROOT")
+_CANDIDATES = ([Path(_ENV_ROOT)] if _ENV_ROOT else []) + [_PKG.parent / "Harness", _PKG.parents[1]]
+PROJ = next((p for p in _CANDIDATES if (p / "Assets").exists()), None)
+if PROJ is None:
+    sys.exit("Unity project not found. Set NEXUS_UNITY_PROJECT_ROOT to the Unity project that installs this package.")
 
 
 def run_cmd(args: list[str], timeout: int = 60) -> dict:
