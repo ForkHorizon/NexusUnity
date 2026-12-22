@@ -5,6 +5,7 @@ All notable public changes to Nexus Unity are documented here.
 ## [Unreleased]
 
 ### Fixed
+- `nexus.asset_impact` with `level: "auto"` no longer returns an `editor` section with `available: false` while Unity compiles or imports when no asset needs the Editor check.
 - The MCP bridge now exits when its stdout pipe is closed (`BrokenPipeError`) instead of staying alive after the parent can no longer read responses (#131).
 
 ### Added
