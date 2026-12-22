@@ -87,7 +87,10 @@ class MainLoopTests(unittest.TestCase):
     def test_request_error_keeps_the_bridge_loop_running(self) -> None:
         stdout = io.StringIO()
         responses = [ValueError("boom"), {"jsonrpc": "2.0", "id": 2, "result": {}}]
-        with patch.object(bridge, "_handle_rpc_request", side_effect=responses), self.assertLogs("nexus_bridge", level="ERROR"):
+        with (
+            patch.object(bridge, "_handle_rpc_request", side_effect=responses),
+            self.assertLogs("nexus_bridge", level="ERROR"),
+        ):
             self._run_main('{"id": 1}\n{"id": 2}\n', stdout)
             self.assertEqual('{"jsonrpc": "2.0", "id": 2, "result": {}}\n', stdout.getvalue())
 
