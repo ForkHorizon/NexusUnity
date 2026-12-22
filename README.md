@@ -122,6 +122,8 @@ python3 Packages/com.forkhorizon.nexus.unity/Editor/nexus_unity_bridge.py
 
 The Unity window can also deploy the bridge to the project root for CLIs that prefer stable local paths. The deployment copies both `nexus_unity_bridge.py` and the required `nexus_bridge/` module.
 
+The bridge exits cleanly when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
+
 ## AI Client Setup
 
 For Codex, Claude Desktop, Claude Code, Gemini, Antigravity, Cursor, VS Code/Cline/Roo, Windsurf, or compatible MCP clients, open `Window > Nexus Unity` and use the `Integrations` tab.

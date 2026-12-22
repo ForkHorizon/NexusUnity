@@ -234,12 +234,18 @@ def main() -> None:
 
         try:
             response = _handle_rpc_request(json.loads(line))
-            if response is None:
-                continue
-            sys.stdout.write(json.dumps(response) + "\n")
-            sys.stdout.flush()
+            payload = None if response is None else json.dumps(response)
         except Exception:
             logger.exception("Error in bridge loop")
+            continue
+        if payload is None:
+            continue
+        try:
+            sys.stdout.write(payload + "\n")
+            sys.stdout.flush()
+        except (BrokenPipeError, OSError):
+            logger.info("Stdout closed. Shutting down bridge.")
+            break
 
 
 if __name__ == "__main__":
