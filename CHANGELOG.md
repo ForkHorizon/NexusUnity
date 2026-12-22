@@ -4,6 +4,9 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- The MCP bridge now exits when its stdout pipe is closed (`BrokenPipeError`) instead of staying alive after the parent can no longer read responses (#131).
+
 ### Added
 - `scripts/unity-test.sh [VERSION|all] [TEST_FILTER]` compiles the package and runs its EditMode tests in a throwaway project per installed Unity version, installed the way consumers install it.
 - `nexus.asset_impact` (alias `nexus_asset_impact`, CLI `unity command nexus asset_impact`, read-only): static C# <-> Unity YAML impact over every text prefab, Prefab Variant, scene, ScriptableObject and AnimationClip, loaded or not. `find_references` lists each stored value of a field per asset and object (component values, variant / nested prefab / scene-instance overrides, curve bindings) against the C# default; `analyze_change_impact` reports what a field rename or type change, method rename, script delete or type move breaks, with `[FormerlySerializedAs]` hints; `validate_asset_integrity` finds Missing Scripts, dangling guids and broken UnityEvent bindings that `unity vcs hooks` does not. Binary and unparsable assets are listed as `skipped` / `unknown`; `Error` is only reported with `exact` confidence.
