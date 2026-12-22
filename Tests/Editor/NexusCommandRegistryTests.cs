@@ -155,7 +155,7 @@ namespace UnityMCP.Editor.Tests
         {
             string[] fallbacks =
             {
-                Path.Combine(Application.dataPath, "NexusUnity", "Editor", "Commands"),
+                Path.Combine(TestPaths.PackageRoot, "Editor", "Commands"),
                 Path.Combine(Application.dataPath, "..", "Packages", "com.forkhorizon.nexus.unity", "Editor", "Commands")
             };
             return fallbacks.FirstOrDefault(Directory.Exists);

@@ -70,7 +70,13 @@ def _try_read_token(candidate: str) -> str | None:
 
 
 def _token_file_candidates() -> list[str]:
-    candidates = [
+    candidates = []
+    # Set when the package is checked out beside the Unity project (file: dependency), so the
+    # project Library is not an ancestor of the bridge.
+    project_root = os.environ.get("NEXUS_UNITY_PROJECT_ROOT")
+    if project_root:
+        candidates.append(os.path.join(project_root, "Library", "NexusUnityAuthToken.txt"))
+    candidates += [
         os.path.join(os.getcwd(), "Library", "NexusUnityAuthToken.txt"),
         os.path.join(os.getcwd(), "..", "..", "Library", "NexusUnityAuthToken.txt"),
     ]

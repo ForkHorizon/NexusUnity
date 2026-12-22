@@ -205,7 +205,7 @@ namespace UnityMCP.Editor.Tests
 
             string[] roots =
             {
-                Path.Combine(Application.dataPath, "NexusUnity"),
+                TestPaths.PackageRoot,
                 Path.Combine(Application.dataPath, "..", "Packages", "com.forkhorizon.nexus.unity")
             };
             foreach (string root in roots)

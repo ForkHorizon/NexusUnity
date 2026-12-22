@@ -492,7 +492,7 @@ namespace UnityMCP.Editor.Tests
         {
             string[] roots =
             {
-                Path.Combine(Application.dataPath, "NexusUnity", "Editor", "Commands", fileName),
+                Path.Combine(TestPaths.PackageRoot, "Editor", "Commands", fileName),
                 Path.Combine(Application.dataPath, "..", "Packages", "com.forkhorizon.nexus.unity", "Editor", "Commands", fileName)
             };
             return roots.First(File.Exists);
