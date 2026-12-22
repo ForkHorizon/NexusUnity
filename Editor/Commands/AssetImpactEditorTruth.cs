@@ -43,6 +43,9 @@ namespace UnityMCP.Editor.Commands
         internal static JObject Evaluate(JObject layerA, AssetImpactCommand.Request request, IList<string> scopes)
         {
             var sw = Stopwatch.StartNew();
+            // Before the busy check: "auto" with nothing to check has no editor section, even while Unity compiles.
+            List<string> paths = request.Level == "auto" ? AutoPaths(layerA) : null;
+            if (paths != null && paths.Count == 0) return null;
             var editor = new JObject { ["level"] = "editor", ["available"] = true, ["unknown"] = new JArray() };
             string busy = NotReadyReason();
             if (busy != null)
@@ -51,8 +54,7 @@ namespace UnityMCP.Editor.Commands
                 editor["reason"] = busy;
                 return editor;
             }
-            List<string> paths = request.Level == "auto" ? AutoPaths(layerA) : Candidates(scopes);
-            if (paths.Count == 0 && request.Level == "auto") return null;
+            paths ??= Candidates(scopes);
             var unknown = (JArray)editor["unknown"];
             List<Host> hosts = Load(paths, unknown);
             Type type = string.IsNullOrEmpty(request.Type) ? null : ResolveType(layerA, request.Type);
