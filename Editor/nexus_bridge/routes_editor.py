@@ -203,6 +203,18 @@ def _call(method: str) -> ActionHandler:
     return lambda _args: _transport.call_unity(method)
 
 
+def _requires_state(method: str, message: str) -> ActionHandler:
+    """Forward ``state`` as ``value``; without it, answer an error and call nothing."""
+
+    def handler(args: JsonObject) -> JsonRpcResponse:
+        state = args.get("state")
+        if state is None:
+            return {"error": {"code": -32602, "message": message}}
+        return _transport.call_unity(method, {"value": state})
+
+    return handler
+
+
 def _run_tests_wait_action(args: JsonObject) -> JsonRpcResponse:
     """Look up _run_tests_wait at call time so callers and tests can replace it."""
     return _run_tests_wait(args)
@@ -211,8 +223,12 @@ def _run_tests_wait_action(args: JsonObject) -> JsonRpcResponse:
 _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     "undo": _call("undo"),
     "redo": _call("redo"),
-    "play": lambda args: _transport.call_unity("toggle_play_mode", {"value": args.get("state")}),
-    "pause": lambda args: _transport.call_unity("pause_play_mode", {"value": args.get("state")}),
+    "play": _requires_state(
+        "toggle_play_mode", "play needs state: true to enter Play Mode, false to leave it. Nothing was changed."
+    ),
+    "pause": _requires_state(
+        "pause_play_mode", "pause needs state: true to pause, false to continue. Nothing was changed."
+    ),
     "step": _call("step_frame"),
     "menu": lambda args: _transport.call_unity("execute_menu_item", {"item_path": args.get("item_path")}),
     "read_logs": lambda args: _transport.call_unity("read_logs", {"count": args.get("count", 100)}),

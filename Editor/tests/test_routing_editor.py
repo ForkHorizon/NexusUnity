@@ -222,5 +222,34 @@ class RunTestsWaitTests(unittest.TestCase):
         self.assertEqual(2, mock_call_unity.call_count)
 
 
+class PlayAndPauseStateTests(unittest.TestCase):
+    def test_play_without_state_is_an_error_and_calls_nothing(self) -> None:
+        self._assert_refused(
+            "play", "play needs state: true to enter Play Mode, false to leave it. Nothing was changed."
+        )
+
+    def test_pause_without_state_is_an_error_and_calls_nothing(self) -> None:
+        self._assert_refused("pause", "pause needs state: true to pause, false to continue. Nothing was changed.")
+
+    def test_play_and_pause_forward_false(self) -> None:
+        for action, method in (("play", "toggle_play_mode"), ("pause", "pause_play_mode")):
+            with (
+                self.subTest(action=action),
+                patch("nexus_bridge._transport.call_unity", return_value={"result": {"ok": True}}) as mock_call_unity,
+            ):
+                response = routing.route_tool("editor_controller", {"action": action, "state": False})
+
+                self.assertEqual({"result": {"ok": True}}, response)
+                mock_call_unity.assert_called_once_with(method, {"value": False})
+
+    def _assert_refused(self, action: str, message: str) -> None:
+        for args in ({"action": action}, {"action": action, "state": None}):
+            with self.subTest(args=args), patch("nexus_bridge._transport.call_unity") as mock_call_unity:
+                response = routing.route_tool("editor_controller", args)
+
+                self.assertEqual({"error": {"code": -32602, "message": message}}, response)
+                mock_call_unity.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
