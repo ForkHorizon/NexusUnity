@@ -39,6 +39,7 @@ All notable public changes to Nexus Unity are documented here.
 - `scripts/stabilize-pipeline-capture.py` and `scripts/stabilize-domain-reload.py` work again: they read the `{ok, data, error, meta}` envelope, use `--encoding` and other named flags, and call the grouped `nexus` / `script recompile` commands on Pipeline 1.0.0+ (shared helper `scripts/_unity_cli.py`).
 - Package EditMode `ServerPortTests` failed when another Unity project's Nexus server owned the default port and Pipeline 1.0.0 was the selected runtime (the server correctly stays stopped then). The tests now start the server on their own free loopback port. `Start_WithPort0_AssignsDynamicPort` is renamed `Start_OnFreeLoopbackPort_BindsThatPort`, because the port setting never resolves to 0.
 - `unity command ... --encoding png` now switches the capture to PNG. The old `--format png` flag never reached Nexus, because Pipeline 1.0.0 reserves `--format` for its own output format.
+- A server started right after a stop no longer reports `Stopped` while it is listening. The accept loop of the previous server could end late and overwrite the new state.
 
 ### Security
 - **Breaking for private scripts:** `shutdown_server` needs the auth token, like every other method except `get_server_status`. A script that stops the server must send the header `X-Nexus-Unity-Token` with the content of `Library/NexusUnityAuthToken.txt`; otherwise it gets HTTP 401.
