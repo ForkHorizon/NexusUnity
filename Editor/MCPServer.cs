@@ -105,6 +105,10 @@ namespace UnityMCP.Editor
             _mainThreadQueue = _mainThreadQueue ?? new ConcurrentQueue<Action>();
             _logs = _logs ?? new ConcurrentQueue<LogEntry>();
 
+            // First, so the readiness latches are settled before the static constructor of
+            // MCPServerMethods reads them; EnsureAuthToken already runs that constructor.
+            RefreshMainThreadCachedState();
+
             if (Thread.CurrentThread.ManagedThreadId == _mainThreadId)
             {
                 SessionId = SessionState.GetString("MCP_SessionId", Guid.NewGuid().ToString("N"));
@@ -113,8 +117,7 @@ namespace UnityMCP.Editor
                 SessionState.SetInt("MCP_SessionGen", SessionGeneration);
                 EnsureAuthToken();
             }
-            
-            RefreshMainThreadCachedState();
+
             Application.runInBackground = true;
             #if UNITY_EDITOR_OSX
             AppNapBypass.CacheApplicationPath();
