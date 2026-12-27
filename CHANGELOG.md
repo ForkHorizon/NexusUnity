@@ -43,6 +43,7 @@ All notable public changes to Nexus Unity are documented here.
 
 ### Security
 - **Breaking for private scripts:** `shutdown_server` needs the auth token, like every other method except `get_server_status`. A script that stops the server must send the header `X-Nexus-Unity-Token` with the content of `Library/NexusUnityAuthToken.txt`; otherwise it gets HTTP 401.
+- On macOS and Linux the auth token file `Library/NexusUnityAuthToken.txt` is readable only by its owner (mode `0600`). An existing file gets this mode when the project is opened; the token stays the same. If the mode cannot be set, Unity shows a warning in the Console. A bridge that runs as another user of the computer needs the token in `NEXUS_UNITY_AUTH_TOKEN`.
 
 ## [1.6.2] - 2026-11-17
 
