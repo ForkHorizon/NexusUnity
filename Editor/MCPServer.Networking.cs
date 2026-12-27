@@ -17,13 +17,16 @@ namespace UnityMCP.Editor
             {
                 if (_cts == null || _cts.IsCancellationRequested) return;
 
-                _listener = new HttpListener();
+                // The loop keeps its own token and listener, because a restart replaces the static fields.
+                CancellationToken token = _cts.Token;
+                HttpListener listener = new HttpListener();
+                _listener = listener;
                 _listener.Prefixes.Add($"http://127.0.0.1:{_port}/");
                 _listener.Prefixes.Add($"http://localhost:{_port}/");
                 _listener.Start();
                 _state = ServerState.Running;
                 PublishRuntimeSnapshot();
-                _ = Task.Run(() => ServerLoop(_cts.Token));
+                _ = Task.Run(() => ServerLoop(listener, token));
                 NexusEditorLog.Log(NexusLogCategory.Server, $"[MCP] Server started on port {_port}", true);
             }
             catch (Exception e)
@@ -37,13 +40,13 @@ namespace UnityMCP.Editor
             }
         }
 
-        private static async Task ServerLoop(CancellationToken token)
+        private static async Task ServerLoop(HttpListener listener, CancellationToken token)
         {
             try
             {
-                while (!token.IsCancellationRequested && _listener != null && _listener.IsListening)
+                while (!token.IsCancellationRequested && listener.IsListening)
                 {
-                    var context = await _listener.GetContextAsync();
+                    var context = await listener.GetContextAsync();
                     if (context.Request.IsWebSocketRequest) _ = Task.Run(() => ProcessWebSocket(context));
                     else _ = Task.Run(() => HandleHttpRequest(context));
                 }
@@ -55,7 +58,11 @@ namespace UnityMCP.Editor
             }
             finally
             {
-                if (_state == ServerState.Running) _state = ServerState.Stopped;
+                // A cancelled loop belongs to a stopped server; the state may already be that of the next one.
+                lock (_startLock)
+                {
+                    if (!token.IsCancellationRequested && _state == ServerState.Running) _state = ServerState.Stopped;
+                }
             }
         }
 
