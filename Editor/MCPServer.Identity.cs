@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using UnityEditor;
@@ -119,9 +120,22 @@ namespace UnityMCP.Editor
                 {
                     Directory.CreateDirectory(libraryDir);
                 }
-                File.WriteAllText(Path.Combine(libraryDir, "NexusUnityAuthToken.txt"), token);
+                WriteTokenFile(Path.Combine(libraryDir, "NexusUnityAuthToken.txt"), token, MCPServerMethods.RestrictToOwner);
             }
             catch { }
+        }
+
+        internal static void WriteTokenFile(string tokenPath, string token, Func<string, int> restrictToOwner)
+        {
+            // The mode is set while the file does not hold the new token yet.
+            if (!File.Exists(tokenPath)) File.Create(tokenPath).Dispose();
+            int errno = restrictToOwner(tokenPath);
+            if (errno != 0)
+            {
+                NexusEditorLog.Warning(NexusLogCategory.Server,
+                    $"[MCP] Could not restrict permissions of Library/NexusUnityAuthToken.txt (errno {errno.ToString(CultureInfo.InvariantCulture)}). Other users of this machine may read the token.");
+            }
+            File.WriteAllText(tokenPath, token);
         }
 
         internal static string ReadTokenFile()

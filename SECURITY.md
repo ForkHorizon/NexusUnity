@@ -19,6 +19,7 @@ Nexus Unity is a local Unity Editor automation package. It intentionally exposes
 - Every method except `get_server_status` needs the per-project auth token. A request without it gets HTTP 401 before anything runs.
 - Browser `Origin` headers, when present, must also be loopback `http` or `https` origins.
 - File APIs resolve paths and enforce the Unity project root boundary.
+- The auth token is stored in `Library/NexusUnityAuthToken.txt` of the Unity project. On macOS and Linux only the user who runs Unity can read it (mode `0600`); on Windows it has the access rights of its folder.
 - HTTP and WebSocket payloads are capped to reduce memory exhaustion risk.
 - No remote authentication layer is provided. Do not proxy or expose the server to a LAN, VPN, container bridge, tunnel, or public internet endpoint.
 
