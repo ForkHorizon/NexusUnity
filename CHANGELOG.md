@@ -41,6 +41,9 @@ All notable public changes to Nexus Unity are documented here.
 - `unity command ... --encoding png` now switches the capture to PNG. The old `--format png` flag never reached Nexus, because Pipeline 1.0.0 reserves `--format` for its own output format.
 - A server started right after a stop no longer reports `Stopped` while it is listening. The accept loop of the previous server could end late and overwrite the new state.
 
+### Security
+- **Breaking for private scripts:** `shutdown_server` needs the auth token, like every other method except `get_server_status`. A script that stops the server must send the header `X-Nexus-Unity-Token` with the content of `Library/NexusUnityAuthToken.txt`; otherwise it gets HTTP 401.
+
 ## [1.6.2] - 2026-11-17
 
 Hotfix for Claude clients. No API or behavior changes beyond the fix below.

@@ -16,6 +16,7 @@ Nexus Unity is a local Unity Editor automation package. It intentionally exposes
 
 - The server binds only to loopback addresses (`127.0.0.1` / `localhost`).
 - HTTP and WebSocket requests are rejected unless the request URL is loopback.
+- Every method except `get_server_status` needs the per-project auth token. A request without it gets HTTP 401 before anything runs.
 - Browser `Origin` headers, when present, must also be loopback `http` or `https` origins.
 - File APIs resolve paths and enforce the Unity project root boundary.
 - HTTP and WebSocket payloads are capped to reduce memory exhaustion risk.

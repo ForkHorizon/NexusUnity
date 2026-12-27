@@ -121,7 +121,7 @@ namespace UnityMCP.Editor
             }
         }
 
-        // Only these two methods may skip auth, and only when they are the actual JSON-RPC method
+        // Only this method may skip auth, and only when it is the actual JSON-RPC method
         // (a substring match would let any method smuggle the name in its params).
         private static bool IsProbeMethod(string requestJson)
         {
@@ -129,7 +129,7 @@ namespace UnityMCP.Editor
             try
             {
                 string method = Newtonsoft.Json.Linq.JObject.Parse(requestJson)["method"]?.ToString();
-                return method == "get_server_status" || method == "shutdown_server";
+                return method == "get_server_status";
             }
             catch (Exception)
             {
