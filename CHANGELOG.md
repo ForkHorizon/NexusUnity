@@ -7,6 +7,7 @@ All notable public changes to Nexus Unity are documented here.
 ### Fixed
 - `nexus.asset_impact` with `level: "auto"` no longer returns an `editor` section with `available: false` while Unity compiles or imports when no asset needs the Editor check.
 - The MCP bridge now exits when its stdout pipe is closed (`BrokenPipeError`) instead of staying alive after the parent can no longer read responses (#131).
+- `read_logs` no longer returns each main-thread message twice. The same `count` now gives about twice as many different messages, compile errors are listed once in `refresh_assets`, `unity_write_and_compile` and `nexus.group_compile_errors`, and `Count` in structured results is the real number of equal messages in a row.
 
 ### Added
 - `scripts/unity-test.sh [VERSION|all] [TEST_FILTER]` compiles the package and runs its EditMode tests in a throwaway project per installed Unity version, installed the way consumers install it.
