@@ -118,7 +118,7 @@ namespace UnityMCP.Editor
                 EnsureAuthToken();
             }
 
-            Application.runInBackground = true;
+            SyncRunInBackgroundAfterLoad();
             #if UNITY_EDITOR_OSX
             AppNapBypass.CacheApplicationPath();
             AppNapBypass.Enable();
@@ -153,6 +153,9 @@ namespace UnityMCP.Editor
 
             AssemblyReloadEvents.beforeAssemblyReload -= Cleanup;
             AssemblyReloadEvents.beforeAssemblyReload += Cleanup;
+
+            EditorApplication.playModeStateChanged -= HandleRunInBackgroundPlayModeChange;
+            EditorApplication.playModeStateChanged += HandleRunInBackgroundPlayModeChange;
         }
 
         // Restart intent was persisted in EditorPrefs, so start the server a few

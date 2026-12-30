@@ -8,6 +8,7 @@ All notable public changes to Nexus Unity are documented here.
 - `nexus.asset_impact` with `level: "auto"` no longer returns an `editor` section with `available: false` while Unity compiles or imports when no asset needs the Editor check.
 - The MCP bridge now exits when its stdout pipe is closed (`BrokenPipeError`) instead of staying alive after the parent can no longer read responses (#131).
 - `read_logs` no longer returns each main-thread message twice. The same `count` now gives about twice as many different messages, compile errors are listed once in `refresh_assets`, `unity_write_and_compile` and `nexus.group_compile_errors`, and `Count` in structured results is the real number of equal messages in a row.
+- Nexus no longer switches on *Run In Background* in your project settings. Up to 1.6.2 it did so at every script reload, and the next *Save Project* wrote `runInBackground: 1` into `ProjectSettings/ProjectSettings.asset`. The setting is now on only while Play Mode runs, so that a game keeps running behind another app; when Play stops, your project's own value comes back. Nexus does not change an existing file back, because it cannot know which value you wanted. To see whether and when yours changed: `git log -p -G"runInBackground" -- ProjectSettings/ProjectSettings.asset`.
 
 ### Added
 - `scripts/unity-test.sh [VERSION|all] [TEST_FILTER]` compiles the package and runs its EditMode tests in a throwaway project per installed Unity version, installed the way consumers install it.

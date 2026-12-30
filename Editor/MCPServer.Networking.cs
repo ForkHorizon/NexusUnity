@@ -92,7 +92,7 @@ namespace UnityMCP.Editor
 
             MCPServerMethods.Init();
             EnsureAuthToken();
-            if (EditorApplication.isPlaying) Application.runInBackground = true;
+            if (EditorApplication.isPlaying) OverrideRunInBackgroundForPlay();
 
             ResolvePort();
 
