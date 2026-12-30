@@ -40,6 +40,8 @@ namespace UnityMCP.Editor.Commands
                     return Retry(NexusCommandCodes.Timeout, message, "The read timed out before an image was produced. It is safe to call again.");
                 case CaptureErrorCode.ReadbackFailed:
                     return Retry(NexusCommandCodes.CaptureFailed, message, "GPU readback failed before an image was produced. It is safe to call again.");
+                case CaptureErrorCode.GameViewTextureHidden:
+                    return NexusCommandError.Create(NexusCommandCodes.CaptureFailed, message, false, "Do not retry; no argument fixes this.");
                 default:
                     return NexusCommandError.Create(NexusCommandCodes.Internal, message, false, NexusCommandCodes.InternalHint);
             }

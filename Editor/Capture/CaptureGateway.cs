@@ -209,6 +209,7 @@ namespace UnityMCP.Editor.Capture
                 throw new CaptureException(CaptureErrorCode.GameViewUnavailable, "Game View window not found or not open.");
             }
 
+            GameViewCaptureSource.RequireGameViewTexture(GameViewCaptureSource.GameViewRtField);
             gameView.Focus();
             RenderTexture presented = await WaitForPresentedRt(gameView, cancellationToken);
             if (presented == null)

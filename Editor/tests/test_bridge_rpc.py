@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 import io
+import os
+import subprocess
 import sys
 import unittest
 from typing import Any
@@ -93,6 +95,53 @@ class MainLoopTests(unittest.TestCase):
         ):
             self._run_main('{"id": 1}\n{"id": 2}\n', stdout)
             self.assertEqual('{"jsonrpc": "2.0", "id": 2, "result": {}}\n', stdout.getvalue())
+
+
+class BridgeProcessTests(unittest.TestCase):
+    """Real child processes: the flush that Python does at exit is invisible to a fake stdout."""
+
+    def _run_until_client_closes(self, *closed: str, method: str = "initialize") -> tuple[int, str]:
+        request = '{"jsonrpc": "2.0", "id": %d, "method": "%s"}\n'
+        process = subprocess.Popen(
+            [sys.executable, os.path.abspath(bridge.__file__)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env={**os.environ, "NEXUS_UNITY_LOG_LEVEL": "DEBUG", "NEXUS_UNITY_AUTH_TOKEN": "test"},
+        )
+        pipes = {"stdin": process.stdin, "stdout": process.stdout, "stderr": process.stderr}
+        with process:
+            try:
+                pipes["stdin"].write(request % (1, "initialize"))
+                pipes["stdin"].flush()
+                self.assertIn('"id": 1', pipes["stdout"].readline())
+                for name in closed:
+                    pipes[name].close()
+                if "stdin" not in closed:
+                    pipes["stdin"].write(request % (2, method))
+                    pipes["stdin"].flush()
+                exit_code = process.wait(timeout=20)
+                return exit_code, "" if "stderr" in closed else pipes["stderr"].read()
+            finally:
+                # The end of the with block waits without a time limit, so a bridge that hangs must die here.
+                process.kill()
+
+    def test_bridge_process_exits_zero_when_stdout_is_closed(self) -> None:
+        for method in ("initialize", "tools/list"):
+            with self.subTest(method=method):
+                exit_code, stderr = self._run_until_client_closes("stdout", method=method)
+
+                self.assertEqual(0, exit_code)
+                self.assertIn("Stdout closed", stderr)
+                self.assertNotIn("BrokenPipeError", stderr)
+
+    def test_bridge_process_exits_zero_when_the_client_is_gone(self) -> None:
+        for closed in (("stdout", "stderr"), ("stdout", "stderr", "stdin"), ("stderr", "stdin")):
+            with self.subTest(closed=closed):
+                exit_code, _ = self._run_until_client_closes(*closed)
+
+                self.assertEqual(0, exit_code)
 
 
 if __name__ == "__main__":

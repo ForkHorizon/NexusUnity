@@ -109,6 +109,11 @@ HIERARCHY_MANAGER_TOOL: JsonObject = {
                 "required": ["action", "tree"],
             },
             {
+                "description": "Read one GameObject: transform, components, direct children",
+                "properties": {"action": {"const": "get"}, "instance_id": {"type": "integer"}},
+                "required": ["action", "instance_id"],
+            },
+            {
                 "description": "Destroy a GameObject",
                 "properties": {
                     "action": {"const": "destroy"},

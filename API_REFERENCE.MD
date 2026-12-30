@@ -24,6 +24,7 @@ Schema compatibility notes:
 
 - `unity_write_and_compile` is the supported code-edit macro. Older references to `unity_apply_code_change` are stale and should be replaced.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- A text that looks like a date is not changed: `2026-12-24T15:02:11Z` stays this text in names, values, searches and ids. Only an `invoke_method` parameter of a C# date type reads it as a date.
 - `create_scene` accepts optional `path` and `open_if_exists`, so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path` for visible non-origin object creation.
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.
@@ -37,6 +38,7 @@ Schema compatibility notes:
 - `write_file` and `write_files_batch` create missing parent directories after path validation.
 - `invoke_method.arguments` is an optional JSON array of positional arguments.
 - `click_object_in_game` accepts either `instance_id` or hierarchy `path`.
+- `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted`: the event is queued in the Input System only. Games that read the old `UnityEngine.Input`, and UI driven by `StandaloneInputModule`, do not see it, and the effect is not checked. An unknown `action` answers `Failed` and queues nothing.
 
 ### Raw Tool Catalog
 
@@ -199,7 +201,7 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 - `level: "editor"` / `"auto"` adds `editor` (read-only, main thread): `level`, `available` (`false` with `reason` such as `compiling`, `importing` or `not_main_thread`), `values` / `bindings` / `direct` / `findings` (by op and symbol kind), `unknown`, `complete` and `scanned` (`assets`, `objects`, `ms`). Field `values` carry `asset`, `object_path`, `class`, `source` (`component`, `prefab_modification` or `inherited` from a source prefab, via `SerializedProperty.prefabOverride`), `value` (written the way Force Text stores it: `0`/`1`, invariant numbers) and `property_type`; curve bindings have `source: "animation_curve"` and `property_exists`. `bindings` add `event`, `call_index`, `method`, `target_type`, `method_exists` and `source`. Editor integrity kinds: `missing_script`, `broken_unityevent`, `serialize_reference_missing_type`, `missing_animated_property`. Scenes are never opened: an unloaded `.unity` goes to `editor.unknown` with `scene_not_loaded_for_editor_validation`; an asset that fails to load gets `editor_load_failed`. Layer B does not check dangling guids (the static scan does).
 - Raw `find_references` keeps its old target mode; passing `symbol: {kind, type, name}` (optional `scope`, `max_results`) runs this scan and returns its envelope.
 
-`ok: false` is still a JSON-RPC `result`. `error` has `code`, `message`, `retryable`, and `hint`. Codes are `invalid_argument` (not retryable), `unavailable`, `busy`, `timeout` (a failed read, retryable), `capture_failed`, `partial` (compiler errors collected while the editor is compiling; `data` is kept and may be incomplete), `editor_not_ready`, and `internal` (not retryable). Read `ok` and `error`, not `data.success`. `data.success` only means the handler produced a payload. An unknown mutation outcome is `error.outcome: "unknown"` and is never retryable. Stack traces are omitted unless `NEXUS_DEBUG` is set. Legacy raw methods, including `capture_game_view_screenshot`, keep their current JSON. Transport failures such as parse errors and `Timeout waiting for Main Thread` stay JSON-RPC errors.
+`ok: false` is still a JSON-RPC `result`. `error` has `code`, `message`, `retryable`, and `hint`. Codes are `invalid_argument` (not retryable), `unavailable`, `busy`, `timeout` (a failed read, retryable), `capture_failed`, `partial` (compiler errors collected while the editor is compiling; `data` is kept and may be incomplete), `editor_not_ready`, and `internal` (not retryable). `capture_failed` is retryable, with one exception: `retryable: false` and the message `This Unity version hides the Game View texture, so Nexus cannot capture it.` mean that no argument helps. Read `ok` and `error`, not `data.success`. `data.success` only means the handler produced a payload. An unknown mutation outcome is `error.outcome: "unknown"` and is never retryable. Stack traces are omitted unless `NEXUS_DEBUG` is set. Legacy raw methods, including `capture_game_view_screenshot`, keep their current JSON. Transport failures such as parse errors and `Timeout waiting for Main Thread` stay JSON-RPC errors.
 
 `get_server_status` includes an additive `runtime` object: `requested` and `effective` are `legacy`, `pipeline`, or `auto`; `eligible` is true when Unity 6000, the Pipeline package, Nexus command registration, a session port file, and a healthy loopback probe all pass. The Project Settings **Runtime** mode defaults to `auto`, which prefers Pipeline on eligible installs and Legacy otherwise. Set the mode to `legacy` to force HTTP immediately. Explicit `pipeline` does not silently fall back to HTTP. HTTP remains supported and is not removed.
 
@@ -217,12 +219,16 @@ Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`
 `create` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 
 ### `unity_hierarchy_manager`
-Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`.
+Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `get`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`.
 
 Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_empty`. `create_primitive` accepts `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`; Vector3 fields accept either object or array form.
 
+`get` reads one GameObject: `data` has `name`, `instance_id`, `transform` (position and rotation in world space, local scale), a short list of `components`, and `children` (the direct children with `name`, `instance_id` and `active`).
+
 ### `unity_component_manager`
-Actions: `add`, `remove`, `inspect`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
+Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
+
+`read_fields` reads only the named fields of one component: `fields: ["m_Text", "m_Color"]` returns `{status, values: {name: value}}`. Only serialized fields can be read. A short name (`text` for `m_Text`) and a serialized path (`m_LocalPosition.x`) work. `null` means an empty reference or a name that does not exist; `get_schema` lists the names. For a type that cannot be shown, such as `AnimationCurve` or `Gradient`, the value is the name of the type. `unreadable_fields` appears only if Unity could not return a value.
 
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.

@@ -187,7 +187,7 @@ namespace UnityMCP.Editor
             JObject config = new JObject();
             if (File.Exists(path))
             {
-                try { config = JObject.Parse(File.ReadAllText(path)); }
+                try { config = NexusJson.Parse(File.ReadAllText(path)); }
                 catch { config = new JObject(); }
             }
 

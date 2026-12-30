@@ -12,7 +12,7 @@ namespace UnityMCP.Editor.Capture
     /// </summary>
     internal static class GameViewCaptureSource
     {
-        private static readonly FieldInfo GameViewRtField = typeof(EditorWindow).Assembly
+        internal static readonly FieldInfo GameViewRtField = typeof(EditorWindow).Assembly
             .GetType("UnityEditor.GameView")
             ?.GetField("m_RenderTexture", BindingFlags.Instance | BindingFlags.NonPublic);
 
@@ -22,6 +22,17 @@ namespace UnityMCP.Editor.Capture
         {
             return Resources.FindObjectsOfTypeAll<EditorWindow>()
                 .FirstOrDefault(window => window != null && window.GetType().Name == "GameView");
+        }
+
+        /// <summary>Throws when this Unity version has no Game View texture field that Nexus can read.</summary>
+        internal static void RequireGameViewTexture(FieldInfo textureField)
+        {
+            if (textureField == null || !typeof(RenderTexture).IsAssignableFrom(textureField.FieldType))
+            {
+                throw new CaptureException(
+                    CaptureErrorCode.GameViewTextureHidden,
+                    "This Unity version hides the Game View texture, so Nexus cannot capture it.");
+            }
         }
 
         internal static RenderTexture TryGetPresentedRt(EditorWindow gameView)
@@ -48,6 +59,12 @@ namespace UnityMCP.Editor.Capture
             return new Vector2Int(Mathf.Max(1, width), Mathf.Max(1, height));
         }
 
+        /// <summary>Format for a Nexus-owned color texture. A gamma project has no sRGB textures, and asking for one logs a warning.</summary>
+        internal static GraphicsFormat OwnedFormat(ColorSpace colorSpace)
+        {
+            return colorSpace == ColorSpace.Linear ? GraphicsFormat.R8G8B8A8_SRGB : GraphicsFormat.R8G8B8A8_UNorm;
+        }
+
         internal static RenderTexture CopyToOwned(RenderTexture source, int width, int height)
         {
             return CopyCropped(source, new RectInt(0, 0, source.width, source.height), width, height);
@@ -58,7 +75,7 @@ namespace UnityMCP.Editor.Capture
         /// </summary>
         internal static RenderTexture CopyCropped(RenderTexture source, RectInt crop, int width, int height)
         {
-            RenderTexture owned = RenderTexture.GetTemporary(width, height, 0, GraphicsFormat.R8G8B8A8_SRGB);
+            RenderTexture owned = RenderTexture.GetTemporary(width, height, 0, OwnedFormat(QualitySettings.activeColorSpace));
             CaptureFraming.CropScale(crop, source.width, source.height, out Vector2 scale, out Vector2 offset);
             Graphics.Blit(source, owned, scale, offset);
             return owned;
