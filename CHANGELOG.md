@@ -4,8 +4,13 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- `unity_component_manager` has the action `read_fields`: only the named serialized fields of one component. `unity_hierarchy_manager` has the action `get`: one GameObject with its transform, components and direct children. Both replace a scene dump when the object is known. They work with older packages too.
+
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
+- Taking a picture of the Game view or the Scene view in a project with the colour space Gamma no longer writes the warning "Requested RenderTexture with sRGB format" to the Console each time. The pictures are the same as before.
+- If a Unity version hides the Game view texture, `nexus.capture_game_view` says so (`capture_failed`, not retryable) instead of asking for an open Game view.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.

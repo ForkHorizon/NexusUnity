@@ -27,7 +27,9 @@ namespace UnityMCP.Editor.Capture
         /// <summary>The target is disabled and has no visible pixels.</summary>
         TargetDisabled = 9,
         /// <summary>The target is outside the Game View or too small to crop.</summary>
-        TargetNotVisible = 10
+        TargetNotVisible = 10,
+        /// <summary>This Unity version has no Game View texture that Nexus can read. Retrying does not help.</summary>
+        GameViewTextureHidden = 11
     }
 
     /// <summary>

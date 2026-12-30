@@ -11,6 +11,7 @@ from .routes_base import (
     _apply_created_transform,
     _compact,
     _dispatch,
+    _error_object,
     _invalid_action,
     _transform_params,
 )
@@ -73,6 +74,39 @@ def _instance_call(method: str, *keys: str) -> ActionHandler:
     )
 
 
+def _unexpected_answer(method: str) -> JsonRpcResponse:
+    return {"error": {"code": -32000, "message": f"Unexpected answer from {method}. Nothing was changed."}}
+
+
+def _read_result(method: str, params: JsonObject) -> tuple[JsonObject, JsonRpcResponse | None]:
+    """Call a read method; returns its result object, or the error response to pass on."""
+    response = _transport.call_unity(method, params)
+    if not isinstance(response, dict):
+        return {}, _unexpected_answer(method)
+    if _error_object(response) is not None:
+        return {}, response
+    result = response.get("result")
+    return (result, None) if isinstance(result, dict) else ({}, _unexpected_answer(method))
+
+
+def _route_get(args: JsonObject) -> JsonRpcResponse:
+    """One GameObject plus its direct children; never half an answer with Success."""
+    params = {"instance_id": args.get("instance_id")}
+    found, failure = _read_result("get_game_object", params)
+    if failure is not None:
+        return failure
+    data = found.get("data")
+    if not isinstance(data, dict):
+        return _unexpected_answer("get_game_object")
+    listed, failure = _read_result("get_children", params)
+    if failure is not None:
+        return failure
+    children = listed.get("children")
+    if not isinstance(children, list):
+        return _unexpected_answer("get_children")
+    return {"result": {"status": "Success", "data": {**data, "children": children}}}
+
+
 _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
     "set_name": lambda args: _transport.call_unity(
         "set_property",
@@ -100,6 +134,8 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
         "transform": "set_transform",
     }
     action = _alias(args.get("action"), aliases)
+    if action == "get":
+        return _route_get(args)
     created = _dispatch_hierarchy_create(action, args)
     if created is not None:
         return created
@@ -115,6 +151,7 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
             "create_game_object",
             "create_primitive",
             "create_hierarchy",
+            "get",
             "destroy",
             "duplicate",
             "rename",
@@ -127,10 +164,34 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
     )
 
 
+def _read_fields(args: JsonObject) -> JsonRpcResponse:
+    """Named fields under ``values``: a flat ``content`` key would pass for a finished MCP answer."""
+    fields = args.get("fields")
+    if not isinstance(fields, list) or not fields or not all(isinstance(name, str) and name for name in fields):
+        message = (
+            'read_fields needs fields: a list with at least one field name, for example ["m_Text"]. Nothing was read.'
+        )
+        return {"error": {"code": -32602, "message": message}}
+    params = {
+        "instance_id": args.get("instance_id"),
+        "component_name": args.get("component_name"),
+        "fields": fields,
+    }
+    values, failure = _read_result("component_values", params)
+    if failure is not None:
+        return failure
+    result: JsonObject = {"status": "Success", "values": values}
+    unreadable = [name for name in dict.fromkeys(fields) if name not in values]
+    if unreadable:
+        result["unreadable_fields"] = unreadable
+    return {"result": result}
+
+
 _COMPONENT_ACTIONS: dict[str, ActionHandler] = {
     "add": _instance_call("add_component", "component_name"),
     "remove": _instance_call("remove_component", "component_name"),
     "inspect": _instance_call("inspect_component", "component_name"),
+    "read_fields": _read_fields,
     "get_schema": _instance_call("get_component_schema", "component_name"),
     "update_properties": _instance_call("update_component", "component_name", "properties"),
     "set_property": _instance_call("set_property", "property_name", "value"),
