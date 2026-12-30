@@ -120,6 +120,7 @@ MCP bridge:
 - `unity_hierarchy_manager` can create primitives with name, parent, transform, and material path; it can also rename, set transforms, and pass through `create_hierarchy`.
 - Raw `run_tests` returns `Submitted` when Unity accepts the asynchronous request; it does not confirm that execution has begun or completed. `unity_editor_controller` `run_tests_wait` waits in the Python bridge by polling raw `get_test_results` instead of blocking the Unity main thread. Polling rides out short connection drops while tests restart the server, and a timeout reports the last connection error as `last_error`.
 - `unity_editor_controller` also exposes `get_tool_usage_stats` and `reset_tool_usage_stats` so diagnostics are not split between raw and manager workflows.
+- `unity_editor_controller` `read_logs` takes `filter`: a type (`error`, `exception`, `warning`, `log`) or a text, for example `error CS`.
 - `unity_ui_automation` passes through `deep`, `max_depth`, and `max_elements` for UI hierarchy reads, `class_name`, `max_depth`, and `max_results` for queries, and window rect/snapshot actions for layout checks.
 
 ## Current Compatibility Decisions
