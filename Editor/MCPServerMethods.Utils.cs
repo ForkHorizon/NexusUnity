@@ -28,6 +28,27 @@ namespace UnityMCP.Editor
         [DllImport("libc", EntryPoint = "free")]
         private static extern void sys_free(IntPtr ptr);
 
+        [DllImport("libc", EntryPoint = "chmod", SetLastError = true, CharSet = CharSet.Ansi)]
+        private static extern int sys_chmod(string path, uint mode);
+
+        /// <summary>
+        /// Lets only the owner read and write the file. Returns 0 on success, otherwise the error number of the
+        /// system, or -1 if there is none. Never throws. Does nothing on Windows.
+        /// </summary>
+        internal static int RestrictToOwner(string path)
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return 0;
+            try
+            {
+                // 0x180 is octal 600; C# has no octal literals.
+                if (sys_chmod(path, 0x180) == 0) return 0;
+                int errno = Marshal.GetLastWin32Error();
+                return errno != 0 ? errno : -1;
+            }
+            catch (DllNotFoundException) { return -1; }
+            catch (EntryPointNotFoundException) { return -1; }
+        }
+
         [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
         private delegate IntPtr CreateFileDelegate(
             string lpFileName,

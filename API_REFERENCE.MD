@@ -1,10 +1,10 @@
 # Nexus Unity API Reference
 
-Version: `1.6.2`
+Version: `1.7.0`
 
 Nexus Unity exposes two supported public API surfaces:
 
-- Raw HTTP JSON-RPC: 117 base Unity Editor methods plus 3 canonical Nexus commands, for 120 visible `list_tools` names in the 1.6.2 schema. The 3 `nexus_*` transport aliases remain dispatchable but hidden from the visible schema.
+- Raw HTTP JSON-RPC: 117 base Unity Editor methods plus 4 canonical Nexus commands, for 121 visible `list_tools` names. The 4 `nexus_*` transport aliases remain dispatchable but hidden from the visible schema.
 - MCP bridge: 14 consolidated `unity_` tools defined in `Editor/nexus_bridge/schemas.py`. `tools/list` advertises flat object schemas (`MCP_TOOLS`) without top-level `oneOf`, because Claude's tool API rejects top-level combinators; the action key is a required `enum`, and each action's required parameters are listed in its description.
 
 ## Raw HTTP JSON-RPC
@@ -32,6 +32,7 @@ Schema compatibility notes:
 - Fast-path health calls (`get_server_status`, `attach_existing_session`, `wait_for_asset_import_idle`, and `wait_for_editor_idle`) read a published readiness snapshot because they may run on the listener thread. `get_server_status.readiness` and `is_editor_idle` share `ready`, `reason`, `reconnect`, and `epoch.compile` / `epoch.reload`. `wait_for_editor_idle` keeps `status` (`Ready`, `Timeout`, `Reloading`) and adds those fields. `Reloading` means the HTTP call stopped because a domain reload is armed; poll again after reconnect. `unity_wait` with `condition: compilation` re-polls `is_editor_idle` and does not call `refresh_asset_database` on its own.
 - After script writes, readiness stays not-ready (`reason: script_write`, then `compiling` or `domain_reload`) until a compile that started after that write reloads and `epoch.reload` advances. A second write during an in-flight compile does not become ready on the older reload. A failed compile settles once the editor is quiet, with `epoch.compile` advanced and `epoch.reload` unchanged; the failure flag is read on the following editor tick because it is stale inside `compilationFinished`. A refresh that compiles nothing returns `reason: already_ready`. On macOS the script refresh waits until the Editor is focused, or 15 seconds, so an unfocused refresh does not settle as a no-op. `wait_for_ready` uses the same predicate and still returns a bare boolean.
 - During Play Mode transitions, readiness probes remain busy until Unity finishes entering or exiting Play Mode.
+- `toggle_play_mode` only requests the change; Unity makes it after the call. It returns `status` (`Entering`, `Exiting` or `AlreadyInState`), `requested`, `is_playing` (the state at the moment of the call), `transition`, and a `note` while `transition` is true. With compile errors it refuses to start Play. Without `value`, or with `null`, `toggle_play_mode` and `pause_play_mode` toggle.
 - `create_material` accepts optional `path`, `base_color` / `color`, and `emission_color` so callers can create visible materials in a chosen folder.
 - `write_file` and `write_files_batch` create missing parent directories after path validation.
 - `invoke_method.arguments` is an optional JSON array of positional arguments.
@@ -77,6 +78,7 @@ Schema compatibility notes:
 - `nexus.project_map` / `unity_nexus.project_map`
 - `nexus.group_compile_errors` / `unity_nexus.group_compile_errors`
 - `nexus.capture_game_view` / `unity_nexus.capture_game_view`
+- `nexus.asset_impact` / `unity_nexus.asset_impact`
 - `generate_mermaid_diagram` / `unity_generate_mermaid_diagram`
 - `semantic_find` / `unity_semantic_find`
 - `enforce_forced_defaults` / `unity_enforce_forced_defaults`
@@ -166,13 +168,36 @@ Schema compatibility notes:
 
 `capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`.
 
-Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`, and `nexus.capture_game_view` (and their `nexus_*` aliases) share one handler and description per command. Each returns the same envelope on Legacy HTTP and, when `com.unity.pipeline` is installed, from the optional Pipeline `[CliCommand]`. Those CLI parameters use the same name, description, order, and default as the canonical descriptor. `list_tools` still publishes type and description only.
+Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` (and their `nexus_*` aliases) share one handler and description per command. Each returns the same envelope on Legacy HTTP and, when `com.unity.pipeline` is installed, from the optional Pipeline `[CliCommand]`. Those CLI parameters use the same name, description, order, and default as the canonical descriptor. `list_tools` still publishes type and description only.
 
 ```json
 {"ok": true, "data": {}, "error": null, "meta": {"ms": 0, "mode": "legacy", "gen": 1, "request_id": null}}
 ```
 
 `data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
+
+### Asset impact (`nexus.asset_impact`)
+
+Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and other text assets plus `.meta` guids and C# sources, including scenes and prefabs that are not loaded. It never imports, saves or reserializes. CLI: `unity command nexus asset_impact --op ... --type ... --name ...` (Pipeline 1.0.0+, read-only).
+
+| Parameter | Meaning |
+| --- | --- |
+| `op` | `find_references` (default), `analyze_change_impact`, `validate_asset_integrity` |
+| `change` | For `analyze_change_impact`: `rename_field`, `change_field_type`, `rename_method`, `delete_script`, `move_type` |
+| `kind` | `type`, `field` or `method` (inferred when omitted) |
+| `type` / `name` / `new_name` | C# type (full or simple name), member name, optional new name |
+| `paths` | Comma-separated string or array of folders/files under `Assets/`, `Packages/` or `ProjectSettings/` (default `Assets`); symlinks are resolved and must stay in the project |
+| `changed_scripts` | For `validate_asset_integrity`: only assets using these `.cs` files are checked |
+| `max_results` | 1-5000 entries per list (default 500) |
+| `results` | `auto` (default: every entry up to 50, otherwise `summary`), `summary` (first 10 entries per list plus `<list>_by_asset` with every asset's `count`, `lines`, `values`, `severity`; `unique_values[].at` keeps 3 locations; `summary` line cut at 300 chars; adds `hint`) or `full`. The applied shape is echoed as `results`. Also applied to `editor` |
+| `level` | `static` (default, disk scan only), `editor` (also Layer B: load the assets in the Editor and report what Unity deserializes) or `auto` (Layer B only for assets the static scan left `unknown` or matched without `exact` confidence; no `editor` section when there are none) |
+
+- `find_references` with `kind:"field"` returns `csharp_default`, `values` (one entry per stored component value, Prefab Variant / nested prefab / scene-instance `m_Modifications` override, and `AnimationClip` curve binding, each with `asset`, `file_id`, `object_path`, `source`, `value`, `differs_from_default`, `confidence`, `evidence.line`/`evidence.yaml`), `unique_values` and a one-line `summary` such as `default=100; overrides: Player.prefab/Player=250, Main.unity/Boss=1000`. `kind:"method"` returns UnityEvent `bindings`; `kind:"type"` returns `direct` usages and `via_prefab_instance`.
+- `analyze_change_impact` and `validate_asset_integrity` return `findings` with `kind`, `severity` (`Error`, `Warning`, `Info`), `confidence` (`exact`, `strong`, `heuristic`), `consequence` and `recommended_check` (for example `[FormerlySerializedAs("maxHealth")]`), plus `counts`. `Error` is only ever reported with `exact` confidence. Integrity kinds: `missing_script`, `dangling_guid`, `broken_unityevent`.
+- Every result lists `skipped` (binary assets, `UNSUPPORTED_SERIALIZATION`) and `unknown` (unparsable YAML), `complete`, `truncated_reason` (`max_files`, `max_bytes`, `max_ms`, `max_results`), `scanned` and `serialization_mode`. A project not in Force Text adds an `UNSUPPORTED_SERIALIZATION` warning and `complete: false`.
+- Field values stored under a `[FormerlySerializedAs("old")]` name are reported for the new name with `serialized_as: "old"`. To check a rename after editing, query the new name. Use `level: "editor"` to see what Unity actually loads, and wait for the recompile to finish first (`editor.available` is `false` while compiling).
+- `level: "editor"` / `"auto"` adds `editor` (read-only, main thread): `level`, `available` (`false` with `reason` such as `compiling`, `importing` or `not_main_thread`), `values` / `bindings` / `direct` / `findings` (by op and symbol kind), `unknown`, `complete` and `scanned` (`assets`, `objects`, `ms`). Field `values` carry `asset`, `object_path`, `class`, `source` (`component`, `prefab_modification` or `inherited` from a source prefab, via `SerializedProperty.prefabOverride`), `value` (written the way Force Text stores it: `0`/`1`, invariant numbers) and `property_type`; curve bindings have `source: "animation_curve"` and `property_exists`. `bindings` add `event`, `call_index`, `method`, `target_type`, `method_exists` and `source`. Editor integrity kinds: `missing_script`, `broken_unityevent`, `serialize_reference_missing_type`, `missing_animated_property`. Scenes are never opened: an unloaded `.unity` goes to `editor.unknown` with `scene_not_loaded_for_editor_validation`; an asset that fails to load gets `editor_load_failed`. Layer B does not check dangling guids (the static scan does).
+- Raw `find_references` keeps its old target mode; passing `symbol: {kind, type, name}` (optional `scope`, `max_results`) runs this scan and returns its envelope.
 
 `ok: false` is still a JSON-RPC `result`. `error` has `code`, `message`, `retryable`, and `hint`. Codes are `invalid_argument` (not retryable), `unavailable`, `busy`, `timeout` (a failed read, retryable), `capture_failed`, `partial` (compiler errors collected while the editor is compiling; `data` is kept and may be incomplete), `editor_not_ready`, and `internal` (not retryable). Read `ok` and `error`, not `data.success`. `data.success` only means the handler produced a payload. An unknown mutation outcome is `error.outcome: "unknown"` and is never retryable. Stack traces are omitted unless `NEXUS_DEBUG` is set. Legacy raw methods, including `capture_game_view_screenshot`, keep their current JSON. Transport failures such as parse errors and `Timeout waiting for Main Thread` stay JSON-RPC errors.
 
@@ -200,7 +225,9 @@ Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_
 Actions: `add`, `remove`, `inspect`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
 ### `unity_search_manager`
-Strategies: `regex`, `path`, `semantic`, `references`.
+Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
+
+`references` with `symbol: {kind, type, name}` (or flat `kind`/`type`/`name`) calls `nexus.asset_impact` `find_references`; without it the target mode (`target_id` / `target_guid`) is unchanged. `impact` calls `analyze_change_impact` and needs `change` and `type` (`name` for field and method changes). Both accept `paths` and `max_results`.
 
 ### `unity_asset_manager`
 Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantiate_prefab`, `create_prefab`, `apply_overrides`, `revert_overrides`.
@@ -209,6 +236,8 @@ Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantia
 
 ### `unity_editor_controller`
 Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`.
+
+`play` and `pause` need `state` (`true` or `false`); without it they return an error and change nothing. `play` answers `Entering` or `Exiting` at once; call `unity_wait(condition="play_mode", state=...)` to know that the state is reached. `AlreadyInState` means that there was nothing to do.
 
 `get_tool_usage_stats` returns in-memory call counts, average/total durations, `last_error_type`, and sanitized `last_error` with sensitive paths redacted; `reset_tool_usage_stats` resets the counters. Raw `run_tests` returns `status: "Submitted"` after Unity accepts the asynchronous request; it does not claim that execution has begun or completed. `run_tests_wait` triggers `run_tests` and polls raw `get_test_results` from the Python bridge so Unity's main thread is not blocked while the agent waits. If submission is rejected, `run_tests_wait` returns that result without polling.
 
@@ -247,4 +276,4 @@ Returns a recursive tree of the active scene.
 Returns a scene-wide dependency map.
 
 ### `unity_lint_project`
-Runs the deterministic project audit.
+Runs the deterministic project audit. `scope: "assets"` instead runs `nexus.asset_impact` `validate_asset_integrity` (Missing Scripts, dangling guids, broken UnityEvent bindings; optional `paths`, `changed_scripts`, `max_results`).

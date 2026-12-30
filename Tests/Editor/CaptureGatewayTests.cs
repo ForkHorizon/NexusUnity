@@ -173,7 +173,7 @@ namespace UnityMCP.Editor.Tests
         [Test]
         public void PipelineCaptureCommandDoesNotBlockOnGetResult()
         {
-            string path = Path.Combine(Application.dataPath, "NexusUnity", "Editor", "Pipeline", "NexusPipelineCommands.cs");
+            string path = Path.Combine(TestPaths.PackageRoot, "Editor", "Pipeline", "NexusPipelineCommands.cs");
             if (!File.Exists(path))
             {
                 path = Path.Combine(Application.dataPath, "..", "Packages", "com.forkhorizon.nexus.unity",
@@ -212,7 +212,7 @@ namespace UnityMCP.Editor.Tests
 
             string[] fallbacks =
             {
-                Path.Combine(Application.dataPath, "NexusUnity", "Editor", "Capture"),
+                Path.Combine(TestPaths.PackageRoot, "Editor", "Capture"),
                 Path.Combine(Application.dataPath, "..", "Packages", "com.forkhorizon.nexus.unity", "Editor", "Capture")
             };
             return fallbacks.FirstOrDefault(Directory.Exists);

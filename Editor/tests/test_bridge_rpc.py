@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import io
 import sys
 import unittest
 from typing import Any
@@ -50,6 +51,48 @@ class HandleRpcRequestTests(unittest.TestCase):
         self.assertEqual(-32601, response["error"]["code"])
         self.assertIsNone(bridge._handle_rpc_request({"method": "notifications/initialized"}))
         self.assertIsNone(bridge._handle_rpc_request({"method": ["not", "hashable"]}))
+
+
+class _BrokenStdout:
+    def __init__(self) -> None:
+        self.writes = 0
+
+    def write(self, data: str) -> int:
+        self.writes += 1
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self) -> None:
+        pass
+
+
+class MainLoopTests(unittest.TestCase):
+    def _run_main(self, lines: str, stdout: Any) -> None:
+        stdin = io.StringIO(lines)
+        with (
+            patch.object(sys, "argv", ["nexus_unity_bridge.py"]),
+            patch.object(bridge.threading, "Thread"),
+            patch.object(sys, "stdin", stdin),
+            patch.object(sys, "stdout", stdout),
+        ):
+            bridge.main()
+
+    def test_broken_stdout_stops_the_bridge_loop(self) -> None:
+        stdout = _BrokenStdout()
+        with self.assertLogs("nexus_bridge", level="INFO") as logs:
+            self._run_main('{"method": "initialize", "id": 1}\n{"method": "initialize", "id": 2}\n', stdout)
+
+        self.assertEqual(1, stdout.writes)
+        self.assertTrue(any("Stdout closed" in line for line in logs.output))
+
+    def test_request_error_keeps_the_bridge_loop_running(self) -> None:
+        stdout = io.StringIO()
+        responses = [ValueError("boom"), {"jsonrpc": "2.0", "id": 2, "result": {}}]
+        with (
+            patch.object(bridge, "_handle_rpc_request", side_effect=responses),
+            self.assertLogs("nexus_bridge", level="ERROR"),
+        ):
+            self._run_main('{"id": 1}\n{"id": 2}\n', stdout)
+            self.assertEqual('{"jsonrpc": "2.0", "id": 2, "result": {}}\n', stdout.getvalue())
 
 
 if __name__ == "__main__":

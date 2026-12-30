@@ -105,6 +105,10 @@ namespace UnityMCP.Editor
             _mainThreadQueue = _mainThreadQueue ?? new ConcurrentQueue<Action>();
             _logs = _logs ?? new ConcurrentQueue<LogEntry>();
 
+            // First, so the readiness latches are settled before the static constructor of
+            // MCPServerMethods reads them; EnsureAuthToken already runs that constructor.
+            RefreshMainThreadCachedState();
+
             if (Thread.CurrentThread.ManagedThreadId == _mainThreadId)
             {
                 SessionId = SessionState.GetString("MCP_SessionId", Guid.NewGuid().ToString("N"));
@@ -113,9 +117,8 @@ namespace UnityMCP.Editor
                 SessionState.SetInt("MCP_SessionGen", SessionGeneration);
                 EnsureAuthToken();
             }
-            
-            RefreshMainThreadCachedState();
-            Application.runInBackground = true;
+
+            SyncRunInBackgroundAfterLoad();
             #if UNITY_EDITOR_OSX
             AppNapBypass.CacheApplicationPath();
             AppNapBypass.Enable();
@@ -144,16 +147,15 @@ namespace UnityMCP.Editor
         {
             EditorApplication.update -= HandleMainThreadQueue;
             EditorApplication.update += HandleMainThreadQueue;
+            // This event gets the messages of all threads. Adding logMessageReceived would store main-thread messages twice.
             Application.logMessageReceivedThreaded -= OnLogMessageReceived;
             Application.logMessageReceivedThreaded += OnLogMessageReceived;
 
-            #if UNITY_2019_1_OR_NEWER
-            Application.logMessageReceived -= OnLogMessageReceived;
-            Application.logMessageReceived += OnLogMessageReceived;
-            #endif
-
             AssemblyReloadEvents.beforeAssemblyReload -= Cleanup;
             AssemblyReloadEvents.beforeAssemblyReload += Cleanup;
+
+            EditorApplication.playModeStateChanged -= HandleRunInBackgroundPlayModeChange;
+            EditorApplication.playModeStateChanged += HandleRunInBackgroundPlayModeChange;
         }
 
         // Restart intent was persisted in EditorPrefs, so start the server a few
@@ -185,7 +187,11 @@ namespace UnityMCP.Editor
         }
         #endif
 
-        public static int Port => _port;
+        /// <summary>
+        /// Gets the port the server binds or attached to. Tests set it to a free loopback port before <see cref="Start"/>
+        /// so they never contend for the default port with another Editor.
+        /// </summary>
+        public static int Port { get => _port; internal set => _port = value; }
         public static bool IsRunning => _state == ServerState.Running;
     }
 }

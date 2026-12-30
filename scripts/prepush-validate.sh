@@ -131,6 +131,8 @@ ignored_folder_meta = []
 for path in tracked:
     if path.name.endswith(".meta"):
         target = pathlib.PurePosixPath(str(path)[:-5])
+        if str(path).startswith("Tests/Fixtures~/"):
+            continue  # fixture project trees: their .meta files are guid ground truth, not package metadata
         if is_unity_ignored_folder_path(target):
             ignored_folder_meta.append(str(path))
         elif str(target) not in tracked_set and target not in folders:
@@ -325,11 +327,13 @@ resolve_unity_project_root() {
   fi
 
   local candidate
-  candidate=$(cd "$PACKAGE_ROOT/../.." && pwd)
-  if [[ -f "$candidate/ProjectSettings/ProjectVersion.txt" ]]; then
-    printf '%s\n' "$candidate"
-    return
-  fi
+  # Sibling harness (workspace layout), then the legacy Assets/NexusUnity layout.
+  for candidate in "$PACKAGE_ROOT/../Harness" "$PACKAGE_ROOT/../.."; do
+    if [[ -f "$candidate/ProjectSettings/ProjectVersion.txt" ]]; then
+      (cd "$candidate" && pwd)
+      return
+    fi
+  done
 
   fail "Unable to find Unity project root. Set NEXUS_UNITY_PROJECT_ROOT before running local integration validation."
 }

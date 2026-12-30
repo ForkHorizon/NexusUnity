@@ -68,12 +68,18 @@ DIAGNOSTIC_TOOLS: list[JsonObject] = [
     },
     {
         "name": "unity_dump_scene_graph",
-        "description": "Dump recursive tree of active scene with components and key fields",
+        "description": (
+            "Deprecated: prefer compact=true, a root_id, and a small max_depth (default 5). "
+            "Returns at most max_nodes nodes (default 200, 0 = no limit) and sets truncated. "
+            "A bounded nexus_snapshot replacement is planned."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "root_id": {"type": "integer"},
                 "max_depth": {"type": "integer"},
+                "compact": {"type": "boolean"},
+                "max_nodes": {"type": "integer"},
                 "include_all_properties": {"type": "boolean"},
             },
         },
@@ -85,8 +91,21 @@ DIAGNOSTIC_TOOLS: list[JsonObject] = [
     },
     {
         "name": "unity_lint_project",
-        "description": "Run Roslyn-based C# audit of the entire project",
-        "inputSchema": {"type": "object", "properties": {}},
+        "description": (
+            "Run Roslyn-based C# audit of the entire project. scope=assets instead checks text assets for "
+            "Missing Scripts, dangling guids and broken UnityEvent bindings (read-only)"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scope": {"type": "string", "enum": ["code", "assets"]},
+                "paths": {"type": "string"},
+                "changed_scripts": {"type": "string"},
+                "max_results": {"type": "integer"},
+                "level": {"type": "string", "enum": ["static", "editor", "auto"]},
+                "results": {"type": "string", "enum": ["auto", "summary", "full"]},
+            },
+        },
     },
 ]
 

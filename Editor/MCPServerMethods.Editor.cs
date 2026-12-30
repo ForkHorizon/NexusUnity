@@ -168,16 +168,60 @@ namespace UnityMCP.Editor
             return new JObject { ["status"] = "Success", ["message"] = "Redo performed" };
         }
 
+        /// <summary>Reads a boolean parameter. Missing and JSON null both give null; any other unreadable value throws.</summary>
+        internal static bool? ReadOptionalBool(JToken p, string name)
+        {
+            if (p == null || p.Type == JTokenType.Null) return null;
+            JToken token = p[name];
+            if (token == null || token.Type == JTokenType.Null) return null;
+            return token.ToObject<bool>();
+        }
+
+        /// <summary>Describes a Play Mode request. Unity switches after the call, so a change is only ever "requested".</summary>
+        internal static JObject BuildPlayToggleResult(bool isPlaying, bool willBePlaying, bool target)
+        {
+            bool transition = isPlaying != target || willBePlaying != target;
+            var result = new JObject
+            {
+                ["status"] = !transition ? "AlreadyInState" : target ? "Entering" : "Exiting",
+                ["requested"] = target,
+                ["is_playing"] = isPlaying,
+                ["transition"] = transition
+            };
+            if (transition)
+            {
+                result["note"] = target
+                    ? "Play Mode has been requested, not reached. Call unity_wait(condition=\"play_mode\", state=true)."
+                    : "Leaving Play Mode has been requested, not finished. Call unity_wait(condition=\"play_mode\", state=false).";
+            }
+            return result;
+        }
+
+        /// <summary>Asks Unity for the wanted state (null toggles), or throws before <paramref name="setPlaying"/> when Play cannot start.</summary>
+        internal static JObject RequestPlayState(
+            bool? value, bool isPlaying, bool willBePlaying, bool compileErrors, Action<bool> setPlaying)
+        {
+            bool target = value ?? !isPlaying;
+            JObject result = BuildPlayToggleResult(isPlaying, willBePlaying, target);
+            if (target && compileErrors && result["transition"].Value<bool>())
+            {
+                throw new InvalidOperationException(
+                    "Play Mode was NOT started: Unity has compile errors. Fix them, call refresh_assets, then play again.");
+            }
+            setPlaying(target);
+            return result;
+        }
+
         private static JToken TogglePlayMode(JToken p)
         {
             #if UNITY_EDITOR_OSX
             AppNapBypass.ScheduleActivation();
             #endif
 
-            bool? value = p?["value"]?.ToObject<bool>();
-            if (value.HasValue) EditorApplication.isPlaying = value.Value;
-            else EditorApplication.isPlaying = !EditorApplication.isPlaying;
-            return new JObject { ["status"] = "Success", ["is_playing"] = EditorApplication.isPlaying };
+            // While a compile runs, the flag may still describe the one before it.
+            bool compileErrors = EditorUtility.scriptCompilationFailed && !EditorApplication.isCompiling;
+            return RequestPlayState(ReadOptionalBool(p, "value"), EditorApplication.isPlaying,
+                EditorApplication.isPlayingOrWillChangePlaymode, compileErrors, play => EditorApplication.isPlaying = play);
         }
 
         private static JToken ExecuteMenuItem(JToken p)
@@ -233,8 +277,7 @@ namespace UnityMCP.Editor
         /// <summary>Pauses or unpauses Play Mode.</summary>
         private static JToken PausePlayMode(JToken p)
         {
-            if (p?["value"] != null) EditorApplication.isPaused = p["value"].Value<bool>();
-            else EditorApplication.isPaused = !EditorApplication.isPaused;
+            EditorApplication.isPaused = ReadOptionalBool(p, "value") ?? !EditorApplication.isPaused;
             return new JObject { ["is_paused"] = EditorApplication.isPaused };
         }
 

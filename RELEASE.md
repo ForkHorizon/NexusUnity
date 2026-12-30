@@ -7,8 +7,8 @@ This checklist is for publishing `com.forkhorizon.nexus.unity` as an open source
 - Package id: `com.forkhorizon.nexus.unity`
 - Public repository: `https://github.com/ForkHorizon/NexusUnity.git`
 - License: `MIT`
-- Latest public version: `1.6.2`
-- Minimum Unity version: `6000.0`
+- Latest public version: `1.7.0`
+- Minimum Unity version: `6000.3`
 
 ## Development Versioning
 
@@ -27,7 +27,7 @@ Use `CHANGELOG.md` as the source of truth during development:
 - Keep compatibility notes and migration guidance in the docs while the work is unreleased.
 - Prepare the next semantic version only when cutting a release branch or release commit.
 
-Unity Package Manager requires `MAJOR.MINOR.PATCH` in `package.json`, for example `1.6.2`. GitHub release tags, titles, and announcements use the same semantic version, for example `v1.6.2`.
+Unity Package Manager requires `MAJOR.MINOR.PATCH` in `package.json`, for example `1.7.0`. GitHub release tags, titles, and announcements use the same semantic version, for example `v1.7.0`.
 
 When preparing the release, choose the version by semantic versioning:
 
@@ -37,9 +37,9 @@ When preparing the release, choose the version by semantic versioning:
 
 ## Pre-release Checks
 
-1. Verify `Assets/NexusUnity/package.json`:
+1. Verify `package.json`:
    - `name` is `com.forkhorizon.nexus.unity`.
-   - `version` matches the Unity package version, currently `1.6.2`.
+   - `version` matches the Unity package version, currently `1.7.0`.
    - `license` is `MIT`.
    - Repository, documentation, changelog, and license URLs point to the public repository.
 2. Verify docs:
@@ -100,4 +100,4 @@ Then verify:
 - `Window > Nexus Unity` opens.
 - Server starts on `127.0.0.1:8081` or the configured loopback port.
 - `get_server_status` returns a valid JSON-RPC response.
-- MCP bridge starts with `python3 Packages/com.forkhorizon.nexus.unity/Editor/nexus_unity_bridge.py`.
+- `Auto Setup` for one client puts the bridge into the project root, and `python3 nexus_unity_bridge.py` starts there.

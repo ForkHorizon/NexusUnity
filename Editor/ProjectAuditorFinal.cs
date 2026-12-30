@@ -94,8 +94,7 @@ namespace UnityMCP.Editor
                 return;
             }
 
-            bool isSandbox = Directory.Exists("Assets/NexusUnity");
-            string targetPath = isSandbox ? "Assets/NexusUnity" : "Assets";
+            ResolveAuditTarget(out bool isSandbox, out string targetPath, out _);
             NexusEditorLog.Log(NexusLogCategory.Audit, $"[Nexus Audit] START - isSandbox: {isSandbox}, targetPath: {targetPath}");
 
             var getAllIssuesMethod = report.GetType().GetMethod("GetAllIssues");
@@ -195,9 +194,33 @@ namespace UnityMCP.Editor
             return scope.IsSandbox && (string.IsNullOrEmpty(filePath) || (!filePath.Contains("com.forkhorizon.nexus.unity") && !filePath.Contains("Assets/NexusUnity")));
         }
 
+        // Package development audits the package itself: embedded under Assets/NexusUnity, or a local file: package.
+        // assetPath is what Unity reports in issues; diskPath is where the .cs files live.
+        private static void ResolveAuditTarget(out bool isSandbox, out string assetPath, out string diskPath)
+        {
+            if (Directory.Exists("Assets/NexusUnity"))
+            {
+                isSandbox = true;
+                assetPath = diskPath = "Assets/NexusUnity";
+                return;
+            }
+
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(ProjectAuditorWrapper).Assembly);
+            if (package != null && (package.source == UnityEditor.PackageManager.PackageSource.Local || package.source == UnityEditor.PackageManager.PackageSource.Embedded))
+            {
+                isSandbox = true;
+                assetPath = package.assetPath;
+                diskPath = package.resolvedPath;
+                return;
+            }
+
+            isSandbox = false;
+            assetPath = diskPath = "Assets";
+        }
+
         private static void RunNexusStyleAudit(JObject result)
         {
-            string customTargetPath = Directory.Exists("Assets/NexusUnity") ? "Assets/NexusUnity" : "Assets";
+            ResolveAuditTarget(out _, out string assetTargetPath, out string customTargetPath);
             var codeIssuesList = result["code_issues"] as JArray ?? new JArray();
             NexusEditorLog.Log(NexusLogCategory.Audit, $"[Nexus Style Audit] Scanning path: {customTargetPath}, current issues: {codeIssuesList.Count}");
 
@@ -205,7 +228,7 @@ namespace UnityMCP.Editor
             int styleIssuesAdded = 0;
             foreach (var file in files)
             {
-                string relativePath = file.Replace(Directory.GetCurrentDirectory() + "/", "").Replace("\\", "/");
+                string relativePath = (file.StartsWith(customTargetPath) ? assetTargetPath + file.Substring(customTargetPath.Length) : file.Replace(Directory.GetCurrentDirectory() + "/", "")).Replace("\\", "/");
                 if (relativePath.Contains("Assets/")) relativePath = relativePath.Substring(relativePath.IndexOf("Assets/"));
 
                 string[] lines = File.ReadAllLines(file);
