@@ -1,7 +1,6 @@
 // Capture V2 source that frames the Scene View on a target and renders it.
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 
 namespace UnityMCP.Editor.Capture
 {
@@ -61,7 +60,7 @@ namespace UnityMCP.Editor.Capture
             int sourceWidth = Mathf.Max(1, camera.pixelWidth);
             int sourceHeight = Mathf.Max(1, camera.pixelHeight);
             Vector2Int size = GameViewCaptureSource.ResolveOutputSize(sourceWidth, sourceHeight, request);
-            RenderTexture texture = RenderTexture.GetTemporary(size.x, size.y, 24, GraphicsFormat.R8G8B8A8_SRGB);
+            RenderTexture texture = RenderTexture.GetTemporary(size.x, size.y, 24, GameViewCaptureSource.OwnedFormat(QualitySettings.activeColorSpace));
             RenderTexture previousTarget = camera.targetTexture;
             float previousAspect = camera.aspect;
             RenderTexture previousActive = RenderTexture.active;

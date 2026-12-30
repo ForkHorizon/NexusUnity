@@ -50,8 +50,15 @@ EDITOR_CONTROLLER_TOOL: JsonObject = {
                 "required": ["action", "item_path"],
             },
             {
-                "description": "Read recent Unity console log entries",
-                "properties": {"action": {"const": "read_logs"}, "count": {"type": "integer"}},
+                "description": (
+                    "Read recent Unity console log entries. filter: error, exception, warning or log = that type; "
+                    "any other text = entries that contain it (case-sensitive, no regex)"
+                ),
+                "properties": {
+                    "action": {"const": "read_logs"},
+                    "count": {"type": "integer"},
+                    "filter": {"type": "string"},
+                },
                 "required": ["action"],
             },
             {
