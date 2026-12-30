@@ -41,7 +41,7 @@ Console logging defaults to `Important`, which keeps the Unity Console focused o
 
 ## MCP Client Configuration
 
-With `com.unity.pipeline` 1.0.0+ installed, with `com.unity.pipeline` 1.0.0+ installed, prefer Unity's own setup: `unity setup <client>` (or `unity setup all`) installs the Unity plugin and skills, and `unity mcp configure <client>` writes the `unity mcp` server entry, which also exposes the `nexus` command group. The Nexus `Integrations` installers are frozen (maintenance-only): they still configure the Legacy `nexus-unity` bridge, but get no new clients.
+The Python MCP bridge is the main interface for AI clients, and the `Integrations` tab sets it up. `com.unity.pipeline` is optional: with version 1.0.0+ installed, the `nexus` command group is also available through Unity's own `unity mcp` and `unity command`, and `unity mcp configure <client>` writes that server entry. It adds to the bridge and does not replace it.
 
 The `Integrations` tab builds all snippets from the resolved Python interpreter and the project-root bridge path `nexus_unity_bridge.py`. Auto setup deploys the bridge first. JSON-style clients use `mcpServers.nexus-unity`, VS Code-compatible clients use `.vscode/mcp.json` with `servers.nexus-unity`, Claude Code uses a project-root `.mcp.json` with `mcpServers.nexus-unity`, and Codex uses `[mcp_servers.nexus-unity]` in TOML.
 
@@ -63,7 +63,7 @@ When Nexus Unity writes an existing user or project config, it preserves unrelat
 Nexus Unity is a local developer tool and should be used only with trusted local clients.
 
 - HTTP and WebSocket requests must target loopback hosts.
-- HTTP and WebSocket requests require the per-session `X-Nexus-Unity-Token` header; generated MCP configs pass it to the Python bridge as `NEXUS_UNITY_AUTH_TOKEN`. The token persists in `Library/NexusUnityAuthToken.txt` across editor restarts; when the configured token is missing or rejected, the bridge rereads that file, searching from its working directory and from the folders above the bridge script. Only `get_server_status` is exempt, matched on the JSON-RPC `method` field; every other method, `shutdown_server` included, answers HTTP 401 without the token.
+- HTTP and WebSocket requests require the project's auth token in the `X-Nexus-Unity-Token` header; generated MCP configs pass it to the Python bridge as `NEXUS_UNITY_AUTH_TOKEN`. The token persists in `Library/NexusUnityAuthToken.txt` across editor restarts; when the configured token is missing or rejected, the bridge rereads that file, searching from its working directory and from the folders above the bridge script. Only `get_server_status` is exempt, matched on the JSON-RPC `method` field; every other method, `shutdown_server` included, answers HTTP 401 without the token.
 - WebSocket and HTTP requests are processed asynchronously on background worker threads, ensuring the server accept loop remains non-blocking for concurrent clients.
 - Browser origins are validated to reduce CSRF and DNS rebinding exposure; non-loopback origins are rejected.
 - File operations resolve paths and enforce the Unity project root boundary.
@@ -71,22 +71,19 @@ Nexus Unity is a local developer tool and should be used only with trusted local
 - Editor tests cover traversal rejection at the JSON-RPC boundary for representative file and asset methods.
 - Request payload size is capped to reduce memory exhaustion risk.
 - Raw write operations are intentionally powerful; prefer `unity_write_and_compile` through the MCP bridge for code edits.
+- The token does not limit what a caller may do. `SECURITY.md`, section "Trust Model", says what it protects and what it does not.
 
 ## Python MCP Bridge
 
-Package path:
-
-```bash
-python3 Packages/com.forkhorizon.nexus.unity/Editor/nexus_unity_bridge.py
-```
-
-Manual or root-deployed path:
+`Auto Setup` (tab `Integrations`) and `Deploy Bridge` (tab `Server`) copy the bridge to the root of the Unity project. Run it from there:
 
 ```bash
 python3 nexus_unity_bridge.py
 ```
 
-Bridge connection settings can be overridden with `NEXUS_UNITY_URL`, `NEXUS_UNITY_PORT`, `NEXUS_UNITY_TIMEOUT_SECONDS`, and `NEXUS_UNITY_AUTH_TOKEN`. A positional port argument is still supported for existing MCP client configs, and invalid port values fall back to the positional port or default port. Bridge logging defaults to `DEBUG` and can be changed with `NEXUS_UNITY_LOG_LEVEL`. Network errors log one line without a traceback, so clients that do not read the bridge's stderr are not blocked by a full pipe. If the client closes the bridge's stdout pipe, the bridge logs the disconnect and exits its request loop cleanly.
+Do not run or configure the file inside the package: for a Git install Unity keeps the package under `Library/PackageCache/`, in a folder whose name changes with the version. After a package update run `Auto Setup` again.
+
+Bridge connection settings can be overridden with `NEXUS_UNITY_URL`, `NEXUS_UNITY_PORT`, `NEXUS_UNITY_TIMEOUT_SECONDS`, and `NEXUS_UNITY_AUTH_TOKEN`. A positional port argument is still supported for existing MCP client configs, and invalid port values fall back to the positional port or default port. Bridge logging defaults to `DEBUG` and can be changed with `NEXUS_UNITY_LOG_LEVEL`. Network errors log one line without a traceback, so clients that do not read the bridge's stderr are not blocked by a full pipe. If the client closes the bridge's stdout pipe, the bridge logs the disconnect and stops.
 
 The bridge is modular:
 
@@ -109,8 +106,7 @@ Raw HTTP JSON-RPC:
 - Agent diagnostics include `get_test_results` for Unity `TestResults*.xml` summaries with scoped non-passing test messages, `get_tool_usage_stats` / `reset_tool_usage_stats` for scoped in-memory call counters and timing, and `ui_get_window_rect` / `ui_set_window_rect` / `ui_capture_window_snapshot` for resize-based editor UI QA. `capture_game_view_screenshot` and `capture_inspector_screenshot` return structured image data with dimensions, base64 image bytes, and capture duration while preserving legacy successful fields. Game View defaults to PNG and optionally accepts JPEG, quality, and downscale parameters.
 - Experimental canonical commands `nexus.project_map`, `nexus.group_compile_errors`, and `nexus.capture_game_view` are available over Legacy HTTP and return one envelope (`ok`, `data`, `error`, `meta`). Capture defaults to JPEG at a 768 px longest edge, can crop to an object, and can frame a Scene View on a target. `nexus_look` is an unlisted alias. If `com.unity.pipeline` is installed, the same handlers are also registered as optional `[CliCommand]`s for `unity mcp` / `unity command`, with the same parameters and defaults as kebab-case flags (`--max-logs`, `--encoding`), and return that same envelope. On Pipeline 1.0.0+ they are grouped (`unity command nexus capture_game_view`) and read-only; capture uses `--encoding` because Pipeline reserves `--format`. Unlike Pipeline 1.0.0 `capture game_view`, Nexus never opens a Game View window: with none open, `nexus.capture_game_view` returns a retryable `unavailable` error so the user's window layout is not changed. Pipeline remains optional; Nexus compiles and runs without it. Legacy raw tools keep their existing JSON.
 - `nexus.asset_impact` answers "what breaks if I change this C# member?" before an edit, without loading scenes. It scans Force Text assets, `.meta` guids and C# sources on disk (read-only) and returns, for a field, every stored value per prefab, Prefab Variant override, nested prefab, scene object and ScriptableObject compared with the C# default; for a method, its UnityEvent bindings; for a type, its usages and prefab instances. `op: "analyze_change_impact"` turns that into `Error`/`Warning`/`Info` findings with a recommended fix (for example `[FormerlySerializedAs]`), and `op: "validate_asset_integrity"` reports Missing Scripts, dangling guids and broken UnityEvent bindings. Binary assets are listed as `skipped`, unparsable YAML as `unknown`, and limits set `complete: false`. It complements `unity vcs affected` (file-level, post-edit) rather than replacing it. Pass `level: "editor"` to also get Layer B, the Editor's own view through `AssetDatabase`, `SerializedObject`, `PrefabUtility`, `UnityEventBase` and `AnimationUtility`: effective values including those a variant or nested prefab inherits, UnityEvent targets checked against the loaded type, and curve bindings. Layer B is read-only and never opens or dirties a scene (unloaded scenes are reported as `scene_not_loaded_for_editor_validation`); `level: "auto"` runs it only where the static scan was unsure. Large answers come back as a per-asset summary (`results: "auto"`); ask for `results: "full"` when you need every entry, for example to edit each evidence line. After a `[FormerlySerializedAs]` rename, query the new name to confirm the old values still map to it. See `API_REFERENCE.MD`.
-- **Support matrix:** Unity 6000.0+. With a healthy `com.unity.pipeline` session, runtime `auto` prefers Pipeline / persistent `unity mcp`. Without Pipeline, Legacy HTTP/MCP on loopback is the compatibility backend. `com.unity.pipeline` is not a package dependency. Runtime mode (`legacy` / `pipeline` / `auto`) is in Project Settings > Nexus Unity. Set `legacy` to force HTTP. Explicit `pipeline` does not fall back to HTTP. Legacy HTTP remains fully supported until Unity CLI 1.0 stable, non-experimental Pipeline, and one Nexus stable release.
-- Legacy HTTP sunset: Legacy remains fully supported. It is not fully deprecated while Unity CLI is pre-release and `com.unity.pipeline` is experimental. Removal is not scheduled until Unity CLI 1.0 stable, non-experimental Pipeline, and one Nexus stable release after Pipeline-primary `auto`.
+- **Support matrix:** Unity 6000.0+. The Python MCP bridge over the local HTTP server is the main interface and works without `com.unity.pipeline`. That package is optional and not a package dependency; with version 1.0.0+ installed, the `nexus` commands are also available through `unity mcp`. Runtime mode (`legacy` / `pipeline` / `auto`) is in Project Settings > Nexus Unity. It decides which runtime `get_server_status` and the `nexus.*` answers report: with `auto`, `pipeline` while a Pipeline session is healthy and `legacy` otherwise. It does not switch the local HTTP server off: the server and the bridge work in every mode. `legacy` is the name of the HTTP server in these settings; it is fully supported.
 - `batch_execute` runs requests serially, accepts at most 50 requests, and rejects nested `batch_execute` calls. Asynchronous capture methods must be called directly, not inside a batch.
 
 MCP bridge:
@@ -187,7 +183,7 @@ PlayerPrefs cleanup should use specific disposable keys. Bulk cleanup requires `
 - Server does not start: change the port in project settings and restart the server window.
 - Client reports `Unity Server unreachable ... Nothing is listening`: the Nexus server is stopped. Open `Window > Nexus Unity` and click `Start Server`. Stopping the server, from the window or from code, also turns off auto-start for later editor sessions.
 - Client gets HTTP 401 or talks to the wrong project: remove any global `nexus-unity` entry (for example in the Claude Desktop config) that points to another project's bridge or holds an old token. Use the project-scoped `.mcp.json` from Auto Setup; the bridge reads the current token from the project `Library` folder.
-- MCP client cannot import `nexus_bridge`: redeploy the bridge from `Window > Nexus Unity > Server`, or point the client directly at the package path.
+- MCP client cannot import `nexus_bridge`: redeploy the bridge with `Deploy Bridge` in `Window > Nexus Unity > Server`; `nexus_unity_bridge.py` and `nexus_bridge/` must both be in the project root.
 - Tool returns `Method not found`: compare the raw Unity catalog from `list_tools` with the MCP catalog in `API_REFERENCE.MD`.
 - File write denied: ensure the target path resolves inside the Unity project root.
 - Compile loop times out: call `get_server_status`, `read_logs`, and `unity_wait` with `editor_idle`.
