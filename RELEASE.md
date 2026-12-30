@@ -37,7 +37,7 @@ When preparing the release, choose the version by semantic versioning:
 
 ## Pre-release Checks
 
-1. Verify `Assets/NexusUnity/package.json`:
+1. Verify `package.json`:
    - `name` is `com.forkhorizon.nexus.unity`.
    - `version` matches the Unity package version, currently `1.6.2`.
    - `license` is `MIT`.
@@ -100,4 +100,4 @@ Then verify:
 - `Window > Nexus Unity` opens.
 - Server starts on `127.0.0.1:8081` or the configured loopback port.
 - `get_server_status` returns a valid JSON-RPC response.
-- MCP bridge starts with `python3 Packages/com.forkhorizon.nexus.unity/Editor/nexus_unity_bridge.py`.
+- `Auto Setup` for one client puts the bridge into the project root, and `python3 nexus_unity_bridge.py` starts there.

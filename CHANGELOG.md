@@ -28,10 +28,8 @@ All notable public changes to Nexus Unity are documented here.
 - `get_server_status.runtime.legacy` no longer reports the stale `1.0.0-beta.10` Unity CLI observation. The `unity_cli_stable` gate passes with `not_probed_in_editor (1.0.x GA released upstream)`, `runtime.unity_cli.prerelease` and `stable_1_0_or_newer` are `null` (the Editor never runs the `unity` executable), and `requires` lists only the remaining prerequisites. Legacy HTTP stays supported and `deprecated` stays `false`.
 - **Breaking for large scenes:** `dump_scene_graph` and `compact_scene_snapshot` return at most 200 nodes by default (depth-first). Results add `node_count` and `truncated`, and a `hint` when truncated. Pass `max_nodes: 0` for the previous unlimited output.
 - **Breaking for scripts that read the answer:** `toggle_play_mode` and the bridge action `play` no longer return `status: "Success"` with the `is_playing` value from before the switch. They return `Entering`, `Exiting` or `AlreadyInState`, with `requested`, `transition` and a `note` that names the call to wait with. Play is refused with a clear message when the project has compile errors. The bridge actions `play` and `pause` return an error when `state` is missing. A raw call with `value: null` toggles instead of failing.
-
-### Deprecated
-- `unity_dump_scene_graph` is deprecated. Its MCP schema now lists the existing `compact` flag and the new `max_nodes`. It stays available until a bounded `nexus_snapshot` ships.
-- The `Integrations` client installers (`MCPCliInstaller`) are frozen and maintenance-only. With `com.unity.pipeline` 1.0.0+, use `unity setup <client>` and `unity mcp configure <client>`.
+- The MCP schema of `unity_dump_scene_graph` now lists the existing `compact` flag and the new `max_nodes`.
+- Docs: the manual setup uses the deployed `nexus_unity_bridge.py` in the project root; the documented path inside `Packages/` does not exist for a Git install. README and `DOCUMENTATION.MD` name the Python MCP bridge as the main interface and `com.unity.pipeline` as optional. `SECURITY.md` has a section "Trust Model" and lists versions older than 1.5 as unsupported.
 
 ### Fixed
 - Package development no longer assumes the package is embedded at `Assets/NexusUnity`. With a local `file:` install, `unity_lint_project` audits the package itself, the MCP bridge reads the auth token from `NEXUS_UNITY_PROJECT_ROOT/Library` when set, and the EditMode tests locate package sources through `PackageInfo`.
