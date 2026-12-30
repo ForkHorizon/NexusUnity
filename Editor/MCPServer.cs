@@ -173,6 +173,12 @@ namespace UnityMCP.Editor
             EditorApplication.update += autoStart;
         }
 
+        /// <summary>Decides whether the remembered app gets the focus back after a script load.</summary>
+        // Never around a Play start: the game would lose focus in its first frames, and games
+        // that pause on focus loss would pause themselves.
+        internal static bool ShouldReturnFocus(bool playIsStartingOrRunning, string storedApp) =>
+            !playIsStartingOrRunning && !string.IsNullOrEmpty(storedApp);
+
         #if UNITY_EDITOR_OSX
         private static int _postCompileFramesToWait = 15;
         private static void HandlePostCompileFocusReturn()
@@ -182,7 +188,11 @@ namespace UnityMCP.Editor
             if (_postCompileFramesToWait <= 0)
             {
                 EditorApplication.update -= HandlePostCompileFocusReturn;
-                AppNapBypass.ReturnToPreviousApp();
+                // isPlaying can still be false while Play is starting.
+                if (ShouldReturnFocus(EditorApplication.isPlayingOrWillChangePlaymode, AppNapBypass.PreviousApp))
+                    AppNapBypass.ReturnToPreviousApp();
+                else
+                    AppNapBypass.ForgetPreviousApp();
             }
         }
         #endif
