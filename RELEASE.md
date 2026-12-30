@@ -8,7 +8,7 @@ This checklist is for publishing `com.forkhorizon.nexus.unity` as an open source
 - Public repository: `https://github.com/ForkHorizon/NexusUnity.git`
 - License: `MIT`
 - Latest public version: `1.6.2`
-- Minimum Unity version: `6000.0`
+- Minimum Unity version: `6000.3`
 
 ## Development Versioning
 
