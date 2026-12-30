@@ -213,6 +213,8 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 
 The MCP bridge is the recommended AI-client surface. It exposes 14 tools and two static read-only resources through `resources/list` and `resources/read`.
 
+A tool result is one text block with compact JSON: no spaces after commas and colons, and letters outside ASCII as they are. Parse it; do not search it for text with spaces. A failed call has `error.code`, `error.message` and, if the server gave more facts, `error.data`. The C# stack trace is left out; the raw HTTP answer has it in `error.data.stackTrace`, and so does the bridge in command line mode.
+
 ### `unity_scene_manager`
 Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`, `save_scene`, `list_scenes`.
 

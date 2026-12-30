@@ -15,6 +15,7 @@ from .routes_base import (
     _error_object,
     _invalid_action,
     _result_object,
+    agent_error,
 )
 from .schemas import MCP_TOOLS
 
@@ -170,7 +171,7 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
         )
         write_error = _error_object(write_resp)
         if write_error is not None:
-            write_errors.append({"path": file_info["path"], "error": write_error})
+            write_errors.append({"path": file_info["path"], "error": agent_error(write_error)})
 
     if write_errors:
         return {"result": {"status": "Failed", "message": "Failed to write some files", "errors": write_errors}}
