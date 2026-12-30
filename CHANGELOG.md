@@ -6,6 +6,7 @@ All notable public changes to Nexus Unity are documented here.
 
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
+- `set_active` on a prefab instance is no longer lost when the scene is saved in the same batch while the prefab asset has unsaved changes.
 
 ## [1.7.0] - 2026-12-30
 
