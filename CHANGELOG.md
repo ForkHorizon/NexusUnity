@@ -7,6 +7,9 @@ All notable public changes to Nexus Unity are documented here.
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
 
+### Changed
+- **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
+
 ## [1.7.0] - 2026-12-30
 
 ### Upgrade notes
