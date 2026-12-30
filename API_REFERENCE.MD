@@ -224,6 +224,8 @@ Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
+`[SerializeReference]` objects are written out once per top-level field. Another place that points at the same object is `{"_type", "_same_as": "<property path of the first place>"}`, so circles end. After 20 objects inside each other the answer has `"_truncated": true`; to read on, pass the property path in `fields` of raw `inspect_component` or `component_values`. This holds for every method that returns serialized fields.
+
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 

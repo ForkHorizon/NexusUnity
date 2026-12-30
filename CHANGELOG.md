@@ -4,6 +4,10 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- Reading a component or asset whose `[SerializeReference]` objects point back to themselves no longer fails after filling gigabytes of memory (`inspect`, `inspect_object`, `read_scriptable_object`, `include_all_properties`). An object that appears again below the same field is now `{"_type", "_same_as": "<path>"}` instead of a second full copy, and nesting stops after 20 objects with `"_truncated": true`.
+- `show_unresolved_missing_references` no longer runs forever on such objects (#125).
+
 ## [1.7.0] - 2026-12-30
 
 ### Upgrade notes

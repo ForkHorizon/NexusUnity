@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using Newtonsoft.Json.Linq;
@@ -6,7 +7,16 @@ namespace UnityMCP.Editor
 {
     public static partial class MCPServerMethods
     {
-        private static JToken SerializeProperty(SerializedProperty prop, bool detailed = false)
+        private const int MaxManagedReferenceDepth = 20;
+
+        // Managed objects already written out below one top-level property: id -> path of the first place.
+        private sealed class ManagedReferenceWalk
+        {
+            internal readonly Dictionary<long, string> Shown = new Dictionary<long, string>();
+            internal int Depth;
+        }
+
+        private static JToken SerializeProperty(SerializedProperty prop, bool detailed = false, ManagedReferenceWalk walk = null)
         {
             JToken value = JValue.CreateNull();
             switch (prop.propertyType)
@@ -28,9 +38,9 @@ namespace UnityMCP.Editor
                     if (obj != null) value = new JObject { ["instance_id"] = obj.GetRawId(), ["name"] = obj.name, ["type"] = obj.GetType().Name };
                     break;
                 case SerializedPropertyType.ManagedReference:
-                    value = SerializeManagedReference(prop, detailed);
+                    value = SerializeManagedReference(prop, detailed, walk);
                     break;
-                default: value = SerializeComplexProperty(prop, detailed); break;
+                default: value = SerializeComplexProperty(prop, detailed, walk); break;
             }
 
             if (detailed)
@@ -47,34 +57,50 @@ namespace UnityMCP.Editor
             return value;
         }
 
-        private static JToken SerializeManagedReference(SerializedProperty prop, bool detailed)
+        private static JToken SerializeManagedReference(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
         {
+            walk = walk ?? new ManagedReferenceWalk();
             if (prop.managedReferenceValue == null) return JValue.CreateNull();
-            
+
             JObject result = new JObject();
             result["_type"] = prop.managedReferenceFullTypename;
-            
+            long id = prop.managedReferenceId;
+            if (walk.Shown.TryGetValue(id, out string firstPath))
+            {
+                result["_same_as"] = firstPath;
+                return result;
+            }
+            if (walk.Depth >= MaxManagedReferenceDepth)
+            {
+                result["_truncated"] = true;
+                return result;
+            }
+
+            walk.Shown[id] = prop.propertyPath;
+            walk.Depth++;
             SerializedProperty child = prop.Copy();
             SerializedProperty end = prop.GetEndProperty();
             if (child.Next(true))
             {
                 while (!SerializedProperty.EqualContents(child, end))
                 {
-                    result[child.name] = SerializeProperty(child, detailed);
+                    result[child.name] = SerializeProperty(child, detailed, walk);
                     if (!child.Next(false)) break;
                 }
             }
+            walk.Depth--;
             return result;
         }
 
-        private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed)
+        private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
         {
+            walk = walk ?? new ManagedReferenceWalk();
             if (prop.isArray && prop.propertyType != SerializedPropertyType.String)
             {
                 JArray arr = new JArray();
                 for (int i = 0; i < prop.arraySize; i++)
                 {
-                    arr.Add(SerializeProperty(prop.GetArrayElementAtIndex(i), detailed));
+                    arr.Add(SerializeProperty(prop.GetArrayElementAtIndex(i), detailed, walk));
                 }
                 return arr;
             }
@@ -88,7 +114,7 @@ namespace UnityMCP.Editor
                 while (childProp.Next(enter) && !SerializedProperty.EqualContents(childProp, endProp))
                 {
                     enter = false;
-                    dict[childProp.name] = SerializeProperty(childProp, detailed);
+                    dict[childProp.name] = SerializeProperty(childProp, detailed, walk);
                 }
                 return dict;
             }
