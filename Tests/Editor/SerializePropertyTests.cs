@@ -1,5 +1,6 @@
 // Tests how serialized fields are read when [SerializeReference] objects repeat, form a circle or nest deeply.
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -218,6 +219,84 @@ namespace UnityMCP.Editor.Tests
                 ["jsonrpc"] = "2.0", ["method"] = "inspect_object", ["params"] = parameters, ["id"] = 1
             }.ToString(Formatting.None)));
         }
+
+        [Test]
+        public void FieldsPathThroughACircle_ShowsEveryField([Values("inspect_component", "component_values")] string method)
+        {
+            var a = new SerializePropertyNode { label = "a" };
+            a.next = a;
+
+            var paths = new[] { "first", "first.next", "first.next.next" };
+            JToken result = ReadFields(method, a, paths);
+            foreach (string path in paths)
+            {
+                var node = (JObject)result[path];
+                CollectionAssert.AreEqual(new[] { "_type", "label", "target", "next", "links" }, node.Properties().Select(x => x.Name), path);
+                AssertSameAs(path, node["next"]);
+            }
+        }
+
+        [Test]
+        public void FieldsPathToAListOfStructs_ShowsTheFieldsBehindTheList()
+        {
+            var a = new TailNode { label = "a" };
+            a.links.Add(new SerializePropertyLink { node = a });
+            a.tail.node = new SerializePropertyNode { label = "t" };
+
+            const string list = "first.links", element = "first.links.Array.data[0].node";
+            JToken result = ReadFields("component_values", a, list, element);
+            Assert.AreEqual("t", (string)result[list][0]["node"]["tail"]?["node"]["label"], result.ToString(Formatting.None));
+            Assert.AreEqual("t", (string)result[element]["tail"]?["node"]["label"], result.ToString(Formatting.None));
+        }
+
+        [Test]
+        public void FieldsPathThroughAStruct_ShowsEveryFieldOfTheStruct()
+        {
+            var a = new TailNode { label = "a" };
+            a.tail = new Tail { node = a, weight = 7 };
+
+            JToken inner = ReadFields("component_values", a, "first.tail.node.tail")["first.tail.node.tail"];
+            Assert.AreEqual(7, (int?)inner["weight"], inner.ToString(Formatting.None));
+        }
+
+        private static JToken ReadFields(string method, SerializePropertyNode first, params string[] fields)
+        {
+            var go = new GameObject("NexusFieldsProbe");
+            try
+            {
+                go.AddComponent<SerializePropertyBehaviour>().first = first;
+                var request = JObject.FromObject(new { jsonrpc = "2.0", method, id = 1 });
+                request["params"] = JObject.FromObject(new
+                {
+                    instance_id = go.GetRawId(), component_name = nameof(SerializePropertyBehaviour), fields
+                });
+                JObject response = JObject.Parse(MCPServerMethods.ProcessJsonRpc(request.ToString(Formatting.None)));
+                Assert.IsNull(response["error"], response.ToString(Formatting.None));
+                return response["result"];
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [System.Serializable]
+        private class TailNode : SerializePropertyNode
+        {
+            public Tail tail;
+        }
+
+        [System.Serializable]
+        private struct Tail
+        {
+            [SerializeReference] public SerializePropertyNode node;
+            public int weight;
+        }
+    }
+
+    public sealed class SerializePropertyBehaviour : MonoBehaviour
+    {
+        [SerializeReference] public SerializePropertyNode first;
     }
 
     [System.Serializable]

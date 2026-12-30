@@ -79,14 +79,12 @@ namespace UnityMCP.Editor
             walk.Shown[id] = prop.propertyPath;
             walk.Depth++;
             SerializedProperty child = prop.Copy();
-            SerializedProperty end = prop.GetEndProperty();
-            if (child.Next(true))
+            // Not until GetEndProperty(): inside a circle a child can be the same data as the end property.
+            bool enter = true;
+            while (child.Next(enter) && child.depth > prop.depth)
             {
-                while (!SerializedProperty.EqualContents(child, end))
-                {
-                    result[child.name] = SerializeProperty(child, detailed, walk);
-                    if (!child.Next(false)) break;
-                }
+                enter = false;
+                result[child.name] = SerializeProperty(child, detailed, walk);
             }
             walk.Depth--;
             return result;
@@ -109,9 +107,8 @@ namespace UnityMCP.Editor
             {
                 JObject dict = new JObject();
                 SerializedProperty childProp = prop.Copy();
-                SerializedProperty endProp = childProp.GetEndProperty();
                 bool enter = true;
-                while (childProp.Next(enter) && !SerializedProperty.EqualContents(childProp, endProp))
+                while (childProp.Next(enter) && childProp.depth > prop.depth)
                 {
                     enter = false;
                     dict[childProp.name] = SerializeProperty(childProp, detailed, walk);
