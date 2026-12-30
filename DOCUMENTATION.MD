@@ -84,7 +84,7 @@ python3 nexus_unity_bridge.py
 
 Do not run or configure the file inside the package: for a Git install Unity keeps the package under `Library/PackageCache/`, in a folder whose name changes with the version. After a package update run `Auto Setup` again.
 
-Bridge connection settings can be overridden with `NEXUS_UNITY_URL`, `NEXUS_UNITY_PORT`, `NEXUS_UNITY_TIMEOUT_SECONDS`, and `NEXUS_UNITY_AUTH_TOKEN`. A positional port argument is still supported for existing MCP client configs, and invalid port values fall back to the positional port or default port. Bridge logging defaults to `DEBUG` and can be changed with `NEXUS_UNITY_LOG_LEVEL`. Network errors log one line without a traceback, so clients that do not read the bridge's stderr are not blocked by a full pipe. If the client closes the bridge's stdout pipe, the bridge logs the disconnect and stops.
+Bridge connection settings can be overridden with `NEXUS_UNITY_URL`, `NEXUS_UNITY_PORT`, `NEXUS_UNITY_TIMEOUT_SECONDS`, and `NEXUS_UNITY_AUTH_TOKEN`. A positional port argument is still supported for existing MCP client configs, and invalid port values fall back to the positional port or default port. Bridge logging defaults to `DEBUG` and can be changed with `NEXUS_UNITY_LOG_LEVEL`. Network errors log one line without a traceback, so clients that do not read the bridge's stderr are not blocked by a full pipe. If the client closes the bridge's stdout pipe, the bridge logs the disconnect and exits with code 0.
 
 The bridge is modular:
 

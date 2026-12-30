@@ -122,7 +122,7 @@ python3 nexus_unity_bridge.py
 
 Use this copy, not the file inside the package: for a Git install Unity keeps the package under `Library/PackageCache/`, in a folder whose name changes with the version.
 
-The bridge stops when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
+The bridge exits with code 0 when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
 
 ## AI Client Setup
 
