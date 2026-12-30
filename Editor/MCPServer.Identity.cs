@@ -41,7 +41,7 @@ namespace UnityMCP.Editor
             }
             catch { }
 
-            return "1.6.2";
+            return "1.7.0";
         }
 
         internal static string AuthToken => EnsureAuthToken();
