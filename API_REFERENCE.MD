@@ -24,6 +24,7 @@ Schema compatibility notes:
 
 - `unity_write_and_compile` is the supported code-edit macro. Older references to `unity_apply_code_change` are stale and should be replaced.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- A text that looks like a date is not changed: `2026-12-24T15:02:11Z` stays this text in names, values, searches and ids. Only an `invoke_method` parameter of a C# date type reads it as a date.
 - `create_scene` accepts optional `path` and `open_if_exists`, so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path` for visible non-origin object creation.
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.

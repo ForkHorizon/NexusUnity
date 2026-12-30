@@ -128,7 +128,7 @@ namespace UnityMCP.Editor
             if (string.IsNullOrEmpty(requestJson)) return false;
             try
             {
-                string method = Newtonsoft.Json.Linq.JObject.Parse(requestJson)["method"]?.ToString();
+                string method = NexusJson.Parse(requestJson)["method"]?.ToString();
                 return method == "get_server_status";
             }
             catch (Exception)
