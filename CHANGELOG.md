@@ -4,11 +4,24 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
-### Fixed
-- `nexus.asset_impact` with `level: "auto"` no longer returns an `editor` section with `available: false` while Unity compiles or imports when no asset needs the Editor check.
-- The MCP bridge now exits when its stdout pipe is closed (`BrokenPipeError`) instead of staying alive after the parent can no longer read responses (#131).
-- `read_logs` no longer returns each main-thread message twice. The same `count` now gives about twice as many different messages, compile errors are listed once in `refresh_assets`, `unity_write_and_compile` and `nexus.group_compile_errors`, and `Count` in structured results is the real number of equal messages in a row.
-- Nexus no longer switches on *Run In Background* in your project settings. Up to 1.6.2 it did so at every script reload, and the next *Save Project* wrote `runInBackground: 1` into `ProjectSettings/ProjectSettings.asset`. The setting is now on only while Play Mode runs, so that a game keeps running behind another app; when Play stops, your project's own value comes back. Nexus does not change an existing file back, because it cannot know which value you wanted. To see whether and when yours changed: `git log -p -G"runInBackground" -- ProjectSettings/ProjectSettings.asset`.
+## [1.7.0] - 2026-12-30
+
+### Upgrade notes
+- **Run `Auto Setup` again** for each AI client in `Window > Nexus Unity > Integrations`, then restart the client. The bridge in the project root is a copy; a package update does not change it.
+- **The minimum is Unity `6000.3`.** Unity `6000.6` and newer are not supported yet.
+- Starting and stopping Play Mode no longer answers `Success`. Read `status` (`Entering`, `Exiting` or `AlreadyInState`), and use `unity_wait` with `condition: "play_mode"` and `state` to know that the state is reached. When the project has compile errors, Play is refused with an error.
+- The actions `play` and `pause` of `unity_editor_controller` need `state`; without it they return an error and change nothing.
+- `dump_scene_graph` and `compact_scene_snapshot` return at most 200 nodes. Read `truncated`; pass `max_nodes: 0` for the old output.
+- Unity CLI users: with `com.unity.pipeline` 1.0.0 or newer the commands are `unity command nexus <name>`. With every version of it the flags are written with hyphens (`--max-logs`), and the image type of a capture is `--encoding`.
+- Private scripts that call `shutdown_server` must send the auth token in the header `X-Nexus-Unity-Token`.
+- On macOS and Linux only the user who runs Unity can read `Library/NexusUnityAuthToken.txt`. A script that runs as another user can no longer read it.
+- `read_logs` with the same `count` now returns about twice as many different messages, because each message is stored once. Lower `count` if you want the old amount of text. In structured results `Count` is now the real number of repeats.
+- Look at `runInBackground` in `ProjectSettings/ProjectSettings.asset`: earlier versions may have switched it on in your project. The entry about *Run In Background* under "Fixed" in `CHANGELOG.md` says how to find out when.
+- A client that you set up by hand must start `nexus_unity_bridge.py` in the project root. A path inside `Packages/` does not exist for a Git install.
+
+### Security
+- **Breaking for private scripts:** `shutdown_server` needs the auth token, like every other method except `get_server_status`. A script that stops the server must send the header `X-Nexus-Unity-Token` with the content of `Library/NexusUnityAuthToken.txt`; otherwise it gets HTTP 401.
+- On macOS and Linux the auth token file `Library/NexusUnityAuthToken.txt` is readable only by its owner (mode `0600`). An existing file gets this mode when the project is opened; the token stays the same. If the mode cannot be set, Unity shows a warning in the Console. A bridge that runs as another user of the computer needs the token in `NEXUS_UNITY_AUTH_TOKEN`.
 
 ### Added
 - `scripts/unity-test.sh [VERSION|all] [TEST_FILTER]` compiles the package and runs its EditMode tests in a throwaway project per installed Unity version, installed the way consumers install it.
@@ -33,6 +46,10 @@ All notable public changes to Nexus Unity are documented here.
 - The declared minimum Unity version is now `6000.3`; it was `6000.0`. Nexus Unity 1.6.2 does not compile on Unity 6000.0, because the type `EntityId` does not exist there. Unity 6000.1 and 6000.2 were not tested. Tested on 6000.3.16f1 and 6000.4.3f1. Unity 6000.6 and newer are not supported yet.
 
 ### Fixed
+- `nexus.asset_impact` with `level: "auto"` no longer returns an `editor` section with `available: false` while Unity compiles or imports when no asset needs the Editor check.
+- The MCP bridge now exits when its stdout pipe is closed (`BrokenPipeError`) instead of staying alive after the parent can no longer read responses (#131).
+- `read_logs` no longer returns each main-thread message twice. The same `count` now gives about twice as many different messages, compile errors are listed once in `refresh_assets`, `unity_write_and_compile` and `nexus.group_compile_errors`, and `Count` in structured results is the real number of equal messages in a row.
+- Nexus no longer switches on *Run In Background* in your project settings. Up to 1.6.2 it did so at every script reload, and the next *Save Project* wrote `runInBackground: 1` into `ProjectSettings/ProjectSettings.asset`. The setting is now on only while Play Mode runs, so that a game keeps running behind another app; when Play stops, your project's own value comes back. Nexus does not change an existing file back, because it cannot know which value you wanted. To see whether and when yours changed: `git log -p -G"runInBackground" -- ProjectSettings/ProjectSettings.asset`.
 - Package development no longer assumes the package is embedded at `Assets/NexusUnity`. With a local `file:` install, `unity_lint_project` audits the package itself, the MCP bridge reads the auth token from `NEXUS_UNITY_PROJECT_ROOT/Library` when set, and the EditMode tests locate package sources through `PackageInfo`.
 - `unity_editor_controller` `run_tests_wait` no longer fails with `Unity Server unreachable` partway through a run. The package EditMode tests stop and restart the server, so polling briefly lost the connection and returned that error. The bridge now keeps polling until results appear or `timeout_seconds` ends; a timeout reports the last connection error as `last_error`.
 - `com.unity.pipeline` versions with any SemVer pre-release suffix (for example `1.0.0-pre.1`) now count as pre-release. Before, only `exp`, `preview`, `alpha`, and `beta` did.
@@ -42,10 +59,6 @@ All notable public changes to Nexus Unity are documented here.
 - Package EditMode `ServerPortTests` failed when another Unity project's Nexus server owned the default port and Pipeline 1.0.0 was the selected runtime (the server correctly stays stopped then). The tests now start the server on their own free loopback port. `Start_WithPort0_AssignsDynamicPort` is renamed `Start_OnFreeLoopbackPort_BindsThatPort`, because the port setting never resolves to 0.
 - `unity command ... --encoding png` now switches the capture to PNG. The old `--format png` flag never reached Nexus, because Pipeline 1.0.0 reserves `--format` for its own output format.
 - A server started right after a stop no longer reports `Stopped` while it is listening. The accept loop of the previous server could end late and overwrite the new state.
-
-### Security
-- **Breaking for private scripts:** `shutdown_server` needs the auth token, like every other method except `get_server_status`. A script that stops the server must send the header `X-Nexus-Unity-Token` with the content of `Library/NexusUnityAuthToken.txt`; otherwise it gets HTTP 401.
-- On macOS and Linux the auth token file `Library/NexusUnityAuthToken.txt` is readable only by its owner (mode `0600`). An existing file gets this mode when the project is opened; the token stays the same. If the mode cannot be set, Unity shows a warning in the Console. A bridge that runs as another user of the computer needs the token in `NEXUS_UNITY_AUTH_TOKEN`.
 
 ## [1.6.2] - 2026-11-17
 

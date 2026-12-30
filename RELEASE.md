@@ -7,7 +7,7 @@ This checklist is for publishing `com.forkhorizon.nexus.unity` as an open source
 - Package id: `com.forkhorizon.nexus.unity`
 - Public repository: `https://github.com/ForkHorizon/NexusUnity.git`
 - License: `MIT`
-- Latest public version: `1.6.2`
+- Latest public version: `1.7.0`
 - Minimum Unity version: `6000.3`
 
 ## Development Versioning
@@ -27,7 +27,7 @@ Use `CHANGELOG.md` as the source of truth during development:
 - Keep compatibility notes and migration guidance in the docs while the work is unreleased.
 - Prepare the next semantic version only when cutting a release branch or release commit.
 
-Unity Package Manager requires `MAJOR.MINOR.PATCH` in `package.json`, for example `1.6.2`. GitHub release tags, titles, and announcements use the same semantic version, for example `v1.6.2`.
+Unity Package Manager requires `MAJOR.MINOR.PATCH` in `package.json`, for example `1.7.0`. GitHub release tags, titles, and announcements use the same semantic version, for example `v1.7.0`.
 
 When preparing the release, choose the version by semantic versioning:
 
@@ -39,7 +39,7 @@ When preparing the release, choose the version by semantic versioning:
 
 1. Verify `package.json`:
    - `name` is `com.forkhorizon.nexus.unity`.
-   - `version` matches the Unity package version, currently `1.6.2`.
+   - `version` matches the Unity package version, currently `1.7.0`.
    - `license` is `MIT`.
    - Repository, documentation, changelog, and license URLs point to the public repository.
 2. Verify docs:
