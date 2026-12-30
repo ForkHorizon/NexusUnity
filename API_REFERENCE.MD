@@ -217,12 +217,16 @@ Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`
 `create` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 
 ### `unity_hierarchy_manager`
-Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`.
+Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `get`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`.
 
 Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_empty`. `create_primitive` accepts `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`; Vector3 fields accept either object or array form.
 
+`get` reads one GameObject: `data` has `name`, `instance_id`, `transform` (position and rotation in world space, local scale), a short list of `components`, and `children` (the direct children with `name`, `instance_id` and `active`).
+
 ### `unity_component_manager`
-Actions: `add`, `remove`, `inspect`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
+Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
+
+`read_fields` reads only the named fields of one component: `fields: ["m_Text", "m_Color"]` returns `{status, values: {name: value}}`. Only serialized fields can be read. A short name (`text` for `m_Text`) and a serialized path (`m_LocalPosition.x`) work. `null` means an empty reference or a name that does not exist; `get_schema` lists the names. For a type that cannot be shown, such as `AnimationCurve` or `Gradient`, the value is the name of the type. `unreadable_fields` appears only if Unity could not return a value.
 
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
