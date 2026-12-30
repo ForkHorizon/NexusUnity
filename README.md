@@ -122,7 +122,7 @@ python3 nexus_unity_bridge.py
 
 Use this copy, not the file inside the package: for a Git install Unity keeps the package under `Library/PackageCache/`, in a folder whose name changes with the version.
 
-The bridge stops when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
+The bridge exits with code 0 when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
 
 ## AI Client Setup
 
@@ -165,8 +165,8 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 
 - `unity_write_and_compile`: write files, wait for Unity reload, and return compiler errors.
 - `unity_scene_manager`: create, open, save, and list scenes, including raw-action aliases like `list_scenes`.
-- `unity_hierarchy_manager`: create, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
-- `unity_component_manager`: add, inspect, update, and remove components.
+- `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
+- `unity_component_manager`: add, inspect, read single fields, update, and remove components.
 - `unity_asset_manager`: search, import, refresh, and manage prefab assets.
 - `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, and test-result polling.
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.
@@ -195,6 +195,7 @@ Version 1.6.2 keeps the public API backward-compatible while tightening schemas 
 - `write_file` and `write_files_batch` create missing parent directories after path validation; `.cs` writes require `confirm: true`.
 - `invoke_method.arguments` is an optional positional JSON array.
 - `click_object_in_game` accepts a documented `instance_id` target and still supports hierarchy `path` lookup.
+- `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted`: the event is queued in the Input System only. Games that read the old `UnityEngine.Input`, and UI driven by `StandaloneInputModule`, do not see it, and the effect is not checked.
 - Unity 6.x editor identity differences are handled internally: Nexus keeps JSON `instance_id` values stable while using Unity 6.4+ `EntityId` APIs when available and Unity 6.3-compatible instance ID APIs otherwise.
 - `run_tests` returns `Submitted` only after Unity accepts the asynchronous request; use `get_test_results` for completed `TestResults*.xml` summaries or `unity_editor_controller` `run_tests_wait` to poll for completion without blocking Unity's main thread.
 - `get_tool_usage_stats` reports in-memory raw tool counts, durations, and errors since Unity domain load without storing request payloads; `reset_tool_usage_stats` clears that state for scoped diagnostics. Both are also available through `unity_editor_controller`.

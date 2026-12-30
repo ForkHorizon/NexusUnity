@@ -19,7 +19,7 @@ namespace UnityMCP.Editor.Commands
         public const string Busy = "busy";
         /// <summary>A read timed out before producing a result. Retryable for reads.</summary>
         public const string Timeout = "timeout";
-        /// <summary>GPU readback failed without timing out. Retryable.</summary>
+        /// <summary>GPU readback failed without timing out (retryable), or Unity hides the Game View texture (not retryable).</summary>
         public const string CaptureFailed = "capture_failed";
         /// <summary>A read finished with an incomplete payload. Retryable.</summary>
         public const string Partial = "partial";

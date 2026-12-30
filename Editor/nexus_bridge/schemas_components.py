@@ -40,6 +40,16 @@ COMPONENT_MANAGER_TOOL: JsonObject = {
                 "required": ["action", "instance_id", "component_name"],
             },
             {
+                "description": 'Read only the named serialized fields, e.g. ["m_Text"]; an unknown field is null',
+                "properties": {
+                    "action": {"const": "read_fields"},
+                    "instance_id": {"type": "integer"},
+                    "component_name": {"type": "string"},
+                    "fields": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["action", "instance_id", "component_name", "fields"],
+            },
+            {
                 "description": "Get the serialized-field schema for a component type",
                 "properties": {
                     "action": {"const": "get_schema"},
