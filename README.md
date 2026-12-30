@@ -2,7 +2,7 @@
 
 [![Tag](https://img.shields.io/github/v/tag/ForkHorizon/NexusUnity?sort=semver&label=release)](https://github.com/ForkHorizon/NexusUnity/releases/tag/v1.6.2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.md)
-[![Unity](https://img.shields.io/badge/Unity-6000.0%2B-black?logo=unity)](package.json)
+[![Unity](https://img.shields.io/badge/Unity-6000.3%2B-black?logo=unity)](package.json)
 
 Nexus Unity is an open source Unity Editor automation package. It runs a local JSON-RPC server inside the Unity Editor and exposes scene, asset, code, log, test, inspection, and UI automation tools to trusted local developer workflows.
 
@@ -29,7 +29,7 @@ Open `Window > Nexus Unity` in the Unity Editor to use the server, integrations,
 
 ## Requirements
 
-- Unity `6000.0` or newer.
+- Unity `6000.3` or newer; tested on `6000.3.16f1` and `6000.4.3f1`. Unity `6000.6` and newer are not supported yet.
 - Local machine access to the Unity Editor.
 - Python 3 for MCP bridge integrations.
 
