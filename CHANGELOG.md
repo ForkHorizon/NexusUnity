@@ -4,6 +4,9 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- `unity_component_manager` has the action `read_fields`: only the named serialized fields of one component. `unity_hierarchy_manager` has the action `get`: one GameObject with its transform, components and direct children. Both replace a scene dump when the object is known. They work with older packages too.
+
 ## [1.7.0] - 2026-12-30
 
 ### Upgrade notes
