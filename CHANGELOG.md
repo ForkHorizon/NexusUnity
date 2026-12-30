@@ -7,7 +7,7 @@ All notable public changes to Nexus Unity are documented here.
 ## [1.7.0] - 2026-12-30
 
 ### Upgrade notes
-- **Run `Auto Setup` again** for each AI client in `Window > Nexus Unity > Integrations`, then restart the client. The bridge in the project root is a copy; a package update does not change it.
+- **Run `Auto Setup` again** for each AI client in `Window > Nexus Unity > Integrations`, then restart the client. The bridge in the project root is a copy; a package update does not change it. For a client without `Auto Setup`, or one that you set up by hand, press `Deploy Bridge` on the `Server` tab instead.
 - **The minimum is Unity `6000.3`.** Unity `6000.6` and newer are not supported yet.
 - Starting and stopping Play Mode no longer answers `Success`. Read `status` (`Entering`, `Exiting` or `AlreadyInState`), and use `unity_wait` with `condition: "play_mode"` and `state` to know that the state is reached. When the project has compile errors, Play is refused with an error.
 - The actions `play` and `pause` of `unity_editor_controller` need `state`; without it they return an error and change nothing.
