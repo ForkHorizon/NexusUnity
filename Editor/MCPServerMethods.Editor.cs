@@ -214,10 +214,6 @@ namespace UnityMCP.Editor
 
         private static JToken TogglePlayMode(JToken p)
         {
-            #if UNITY_EDITOR_OSX
-            AppNapBypass.ScheduleActivation();
-            #endif
-
             // While a compile runs, the flag may still describe the one before it.
             bool compileErrors = EditorUtility.scriptCompilationFailed && !EditorApplication.isCompiling;
             return RequestPlayState(ReadOptionalBool(p, "value"), EditorApplication.isPlaying,
