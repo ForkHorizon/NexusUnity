@@ -297,6 +297,89 @@ namespace UnityMCP.Editor.Tests
             Assert.IsTrue(OpenSceneFiles.ChangedOnDisk(Probe));
         }
 
+        [Test]
+        public void ReloadReport_IsKeptUntilAnAnswerHasDeliveredIt()
+        {
+            ShellEdit();
+            OpenSceneFiles.Refresh(false);
+            CollectionAssert.IsEmpty(OpenSceneFiles.Refresh(false), "The second refresh finds nothing.");
+
+            JArray scenes = EditorIdleScenes();
+            AssertOnlyEntry(scenes, "reloaded");
+            AssertSame(scenes, EditorIdleScenes());
+            EditorIdleScenes(scenes);
+            CollectionAssert.IsEmpty(EditorIdleScenes(), "Delivered once is enough.");
+        }
+
+        [Test]
+        public void ReloadReport_SurvivesTheReloadBetweenTwoWrites()
+        {
+            ShellEdit();
+            System.Func<bool> isCompiling = MCPServerMethods.IsCompilingNow;
+            MCPServerMethods.IsCompilingNow = () => false; // a new project can still compile while the tests run
+            try
+            {
+                EditorReadiness.ArmScriptWrite();
+                MCPServerMethods.RunQueuedRefresh();
+                EditorReadiness.NotifyCompilationStarted();
+                EditorReadiness.NotifyCompilationFinished(true);
+                EditorReadiness.NotifyBeforeReload();
+                EditorReadiness.NotifyDomainLoadedForTests();
+                EditorReadiness.ArmScriptWrite();
+                MCPServerMethods.RunQueuedRefresh();
+            }
+            finally
+            {
+                MCPServerMethods.IsCompilingNow = isCompiling;
+            }
+
+            AssertOnlyEntry(EditorIdleScenes(), "reloaded");
+        }
+
+        [Test]
+        public void ConflictAfterAReload_StillSaysThatTheIdsChanged()
+        {
+            ShellEdit();
+            OpenSceneFiles.Refresh(false);
+            JArray first = EditorIdleScenes();
+            Find("NexusProbeB").name = "NexusUnsaved";
+            EditorSceneManager.MarkSceneDirty(Probe);
+            ShellEdit("NexusProbeB", "NexusProbeC");
+            OpenSceneFiles.Refresh(false);
+
+            EditorIdleScenes(first); // an answer with the older list must not clear the newer entry
+            JArray scenes = EditorIdleScenes();
+            AssertOnlyEntry(scenes, "conflict", "unsaved_scene");
+            Assert.AreEqual(true, (bool?)scenes[0]["ids_changed"]);
+
+            EditorSceneManager.SaveScene(Probe);
+            OpenSceneFiles.Refresh(false);
+            AssertOnlyEntry(EditorIdleScenes(), "reloaded");
+        }
+
+        [Test]
+        public void SolvedConflict_IsNotReportedAgain()
+        {
+            RenameInMemory("NexusUnsaved");
+            ShellEdit();
+            AssertOnlyEntry(OpenSceneFiles.Refresh(false), "conflict", "unsaved_scene");
+            OpenSceneFiles.Refresh(false);
+            AssertOnlyEntry(EditorIdleScenes(), "conflict", "unsaved_scene");
+
+            EditorSceneManager.SaveScene(Probe);
+            OpenSceneFiles.Refresh(false);
+            CollectionAssert.IsEmpty(EditorIdleScenes());
+        }
+
+        static JArray EditorIdleScenes(JArray delivered = null)
+        {
+            var request = new JObject { ["jsonrpc"] = "2.0", ["method"] = "is_editor_idle", ["params"] = new JObject(), ["id"] = 1 };
+            if (delivered != null) request["params"]["delivered_scenes"] = delivered;
+            JObject answer = JObject.Parse(MCPServerMethods.ProcessJsonRpc(request.ToString()));
+            Assert.IsNotNull(answer["result"], answer.ToString());
+            return (JArray)answer["result"]["scenes"] ?? new JArray();
+        }
+
         static void ShellEdit(string from = "NexusProbeA", string to = "NexusProbeB") =>
             File.WriteAllText(ScenePath, File.ReadAllText(ScenePath).Replace(from, to));
 

@@ -29,6 +29,7 @@ namespace UnityMCP.Editor
         private const string EmptyFileHash = "D41D8CD98F00B204E9800998ECF8427E";
 
         private const string WillReload = "will_reload";
+        private const string Reloaded = "reloaded";
         private const string ReloadFailed = "reload_failed";
         private const string Conflict = "conflict";
         private const string NotLoaded = "not_loaded";
@@ -60,12 +61,34 @@ namespace UnityMCP.Editor
         /// <summary>Whether this Unity version has both internal methods that the reload needs.</summary>
         internal static bool HasInternalMethods => ReloadMethod != null && ClearMethod != null;
 
-        /// <summary>What the last refresh did with the changed scenes. It survives a script reload.</summary>
+        /// <summary>
+        /// What the last refresh did with the changed scenes, and the reloads before it that no answer has delivered yet.
+        /// It survives a script reload.
+        /// </summary>
         internal static JArray LastReport =>
             (JArray)NexusJson.Parse(SessionState.GetString(ReportKey, "{\"scenes\":[]}"))["scenes"];
 
         internal static void StoreReport(JArray scenes) =>
             SessionState.SetString(ReportKey, new JObject { ["scenes"] = scenes.DeepClone() }.ToString(Formatting.None));
+
+        /// <summary>Forgets the entries that an answer has carried to an agent. With two agents the first one takes them.</summary>
+        internal static void MarkDelivered(JArray delivered) =>
+            StoreReport(new JArray(LastReport.Where(entry => !delivered.Any(other => JToken.DeepEquals(entry, other)))));
+
+        // Only a reload would get lost: a scene that is still not loaded is found and listed again by every refresh, and
+        // an old conflict that is solved must not come back.
+        private static void AddToReport(JArray scenes)
+        {
+            var report = (JArray)scenes.DeepClone();
+            foreach (JToken old in LastReport.Where(entry => (string)entry["result"] == Reloaded || entry["ids_changed"] != null))
+            {
+                JToken now = report.FirstOrDefault(entry => (string)entry["path"] == (string)old["path"]);
+                if (now == null) report.Add(new JObject { ["path"] = old["path"], ["result"] = Reloaded });
+                else if ((string)now["result"] != Reloaded) now["ids_changed"] = true;
+            }
+
+            StoreReport(report);
+        }
 
         /// <summary>Takes the file as it is now for the version that the Editor has.</summary>
         internal static void Remember(Scene scene)
@@ -121,7 +144,7 @@ namespace UnityMCP.Editor
             JArray scenes = Report(isPlaying);
             if (IsRefused(scenes))
             {
-                StoreReport(scenes);
+                AddToReport(scenes);
                 LogError("Nothing was refreshed: this Unity version offers no safe way to load a changed scene: "
                     + string.Join(", ", scenes.Select(entry => (string)entry["path"])));
                 return scenes;
@@ -139,7 +162,7 @@ namespace UnityMCP.Editor
             finally
             {
                 foreach (JToken entry in scenes.Where(entry => (string)entry["result"] == WillReload)) entry["result"] = ReloadFailed;
-                StoreReport(scenes);
+                AddToReport(scenes);
                 if (HasInternalMethods && !EditorApplication.isPlaying) ClearMethod.Invoke(null, null);
             }
 
@@ -201,7 +224,7 @@ namespace UnityMCP.Editor
             SetRemembered(path, loaded ? hash : remembered);
             if (!loaded) return;
 
-            entry["result"] = "reloaded";
+            entry["result"] = Reloaded;
             scene = SceneManager.GetSceneByPath(path);
             if (wasActive && SceneManager.GetActiveScene() != scene) SceneManager.SetActiveScene(scene);
         }
