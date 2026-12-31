@@ -209,7 +209,8 @@ namespace UnityMCP.Editor
             if (!string.IsNullOrEmpty(directory)) System.IO.Directory.CreateDirectory(directory);
         }
 
-        private static EditorApplication.CallbackFunction _pendingRefreshCallback;
+        // Set by a call of the refresh route; a script write alone saves nothing. A script reload forgets it.
+        private static bool _saveAfterRefresh;
 
         // One-shot update callback. A delayCall does not run while Unity is in the background.
         internal static void RunOnNextUpdate(Action action)
@@ -225,53 +226,34 @@ namespace UnityMCP.Editor
 
         static MCPServerMethods()
         {
-            AssemblyReloadEvents.beforeAssemblyReload += CleanupPendingRefresh;
-            EditorApplication.quitting += CleanupPendingRefresh;
             if (EditorReadiness.ScriptRefreshQueued)
                 RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
 
-        private static void CleanupPendingRefresh()
+        // Arms the readiness latch now and refreshes on the next tick, whichever app is in front.
+        internal static void TriggerSafeAssetRefresh()
         {
-            if (_pendingRefreshCallback != null)
-            {
-                EditorApplication.update -= _pendingRefreshCallback;
-                _pendingRefreshCallback = null;
-            }
+            EditorReadiness.ArmScriptWrite();
+            RunOnNextUpdate(RunQueuedRefresh);
         }
 
-        private static void TriggerSafeAssetRefresh()
+        internal static void RunQueuedRefresh()
         {
-            CleanupPendingRefresh();
-            EditorReadiness.ArmScriptWrite();
-
-            #if UNITY_EDITOR_OSX
-            AppNapBypass.ScheduleActivation();
-            #endif
-
-            double startTime = EditorApplication.timeSinceStartup;
-            const double timeoutSeconds = 15.0;
-
-            _pendingRefreshCallback = () =>
+            if (!EditorReadiness.ScriptRefreshQueued) return; // an earlier handler refreshed for this one
+            if (EditorApplication.isCompiling && !IsInPlayMode())
             {
-                if (_pendingRefreshCallback == null) return;
-                bool timedOut = EditorApplication.timeSinceStartup - startTime > timeoutSeconds;
-                #if UNITY_EDITOR_OSX
-                if (!timedOut && !UnityEditorInternal.InternalEditorUtility.isApplicationActive)
-                    return;
-                #endif
-                EditorApplication.update -= _pendingRefreshCallback;
-                _pendingRefreshCallback = null;
-                if (timedOut)
-                    NexusEditorLog.Warning(NexusLogCategory.Api, "[MCP] TriggerSafeAssetRefresh focus wait exceeded 15s. Refreshing anyway so the script-write latch is not left stuck.");
+                RunOnNextUpdate(RunQueuedRefresh);
+                return;
+            }
 
-                EditorReadiness.NotifyRefreshInvoked();
-                AssetDatabase.Refresh();
-                if (EditorReadiness.ScriptRefreshQueued)
-                    RunOnNextUpdate(TriggerSafeAssetRefresh);
-            };
-
-            EditorApplication.update += _pendingRefreshCallback;
+            bool save = _saveAfterRefresh;
+            _saveAfterRefresh = false;
+            // The compile before this refresh failed, so no reload comes. Count from now on, or the latch may never open.
+            if (EditorUtility.scriptCompilationFailed) EditorReadiness.ArmScriptWrite();
+            EditorReadiness.NotifyRefreshInvoked();
+            AssetDatabase.Refresh();
+            if (save) AssetDatabase.SaveAssets();
+            if (EditorReadiness.ScriptRefreshQueued) RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
     }
 }

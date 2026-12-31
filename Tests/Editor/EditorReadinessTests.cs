@@ -1,6 +1,8 @@
 // EditMode tests for the Editor readiness predicate and its epochs.
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -351,5 +353,128 @@ namespace UnityMCP.Editor.Tests
         }
 
         static Delegate[] Entries(Delegate list) => list?.GetInvocationList() ?? Array.Empty<Delegate>();
+
+        const string ProbePath = "Assets/NexusRefreshProbe.txt";
+
+        [Test]
+        public void Refresh_IsNotReadyBeforeRefreshRuns()
+        {
+            JObject answer = MCPServerMethods.RefreshAssets(false);
+            Assert.AreEqual("Refreshing", answer["status"].ToString());
+            Assert.IsTrue(answer["is_updating"].Value<bool>());
+            Assert.IsNotEmpty(answer["hint"].ToString());
+            Assert.IsNull(answer["compiler_errors"], "Nothing is compiled yet, so the answer must not look like \"no errors\".");
+
+            for (int i = 0; i < 10; i++) EditorReadiness.DriveTickForTests(false, false, false);
+            Assert.IsFalse(EditorReadiness.Published.Ready);
+            Assert.AreEqual(EditorReadiness.ReasonScriptWrite, EditorReadiness.Published.Reason);
+            Assert.AreEqual("Refreshing", MCPServerMethods.RefreshAssets(false)["status"].ToString());
+
+            Entries(EditorApplication.update).Last().DynamicInvoke();
+            Assert.IsFalse(EditorReadiness.ScriptRefreshQueued, "The refresh has run.");
+            Assert.IsFalse(EditorReadiness.Published.Ready);
+
+            EditorReadiness.DriveTickForTests(false, false, false);
+            EditorReadiness.DriveTickForTests(false, false, false);
+            Assert.IsTrue(EditorReadiness.Published.Ready);
+            Assert.AreEqual(EditorReadiness.ReasonAlreadyReady, EditorReadiness.Published.Reason);
+        }
+
+        [Test]
+        public void Refresh_DoesNotReimportUnchangedAssets()
+        {
+            try
+            {
+                ImportProbeFile();
+                EditorReadiness.ArmScriptWrite();
+                MCPServerMethods.RunQueuedRefresh();
+                CollectionAssert.DoesNotContain(RefreshImportLog.Imported, ProbePath);
+
+                File.AppendAllText(ProbePath, " changed");
+                EditorReadiness.ArmScriptWrite();
+                MCPServerMethods.RunQueuedRefresh();
+                CollectionAssert.Contains(RefreshImportLog.Imported, ProbePath);
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(ProbePath);
+            }
+
+            AssertNoEditorSourceContains("AssetDatabase.Refresh(ImportAssetOptions");
+        }
+
+        [Test]
+        public void TwoQueuedRefreshes_RunOnce()
+        {
+            try
+            {
+                ImportProbeFile();
+                int before = Entries(EditorApplication.update).Length;
+                MCPServerMethods.TriggerSafeAssetRefresh();
+                MCPServerMethods.TriggerSafeAssetRefresh();
+                Delegate[] entries = Entries(EditorApplication.update);
+                // Every other entry belongs to somebody else, so stop here if the count is wrong.
+                Assert.AreEqual(before + 2, entries.Length);
+
+                File.AppendAllText(ProbePath, " first");
+                entries[before].DynamicInvoke();
+                CollectionAssert.Contains(RefreshImportLog.Imported, ProbePath);
+
+                RefreshImportLog.Imported.Clear();
+                File.AppendAllText(ProbePath, " and second");
+                entries[before + 1].DynamicInvoke();
+                CollectionAssert.DoesNotContain(RefreshImportLog.Imported, ProbePath);
+                Assert.IsFalse(EditorReadiness.ScriptRefreshQueued);
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(ProbePath);
+            }
+        }
+
+        [Test]
+        public void Refresh_WhileCompiling_SaysWhatToDo()
+        {
+            EditorReadiness.ArmScriptWrite();
+            EditorReadiness.NotifyRefreshInvoked();
+            EditorReadiness.NotifyCompilationStarted();
+
+            JObject answer = MCPServerMethods.RefreshAssets(false);
+            Assert.IsNotEmpty(answer["hint"]?.ToString() ?? "");
+            Assert.AreNotEqual("Success", answer["status"].ToString());
+        }
+
+        [Test]
+        public void AttachScript_RefreshesLikeAScriptWrite()
+        {
+            string source = EditorSources().Select(File.ReadAllText).Single(text => text.Contains("JToken AttachScript("));
+            StringAssert.Contains("TriggerSafeAssetRefresh()", source);
+            StringAssert.DoesNotContain("AssetDatabase.Refresh()", source);
+        }
+
+        static void ImportProbeFile()
+        {
+            File.WriteAllText(ProbePath, "probe");
+            AssetDatabase.ImportAsset(ProbePath);
+            RefreshImportLog.Imported.Clear();
+        }
+
+        static string[] EditorSources() =>
+            Directory.GetFiles(Path.Combine(TestPaths.PackageRoot, "Editor"), "*.cs", SearchOption.AllDirectories);
+
+        static void AssertNoEditorSourceContains(string text)
+        {
+            string[] found = EditorSources().Where(path => File.ReadAllText(path).Contains(text)).ToArray();
+            CollectionAssert.IsEmpty(found, text);
+        }
+    }
+
+    /// <summary>Notes the path of each imported asset, so that a test can see what a refresh did.</summary>
+    internal class RefreshImportLog : AssetPostprocessor
+    {
+        internal static readonly List<string> Imported = new List<string>();
+
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom) =>
+            Imported.AddRange(imported);
     }
 }
