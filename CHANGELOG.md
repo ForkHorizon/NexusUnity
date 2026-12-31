@@ -17,6 +17,7 @@ All notable public changes to Nexus Unity are documented here.
 - `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
 - A call waits 40 seconds for Unity's main thread instead of 60. The error says what happened: `NOT applied` (never started, safe to send again) or `STILL RUNNING` (do not send again), with `code`, `outcome` and `retryable` in `error.data`. It replaces the text `Timeout waiting for Main Thread`. A call that takes 40 to 60 seconds now ends with `STILL RUNNING` instead of its result; it still finishes in Unity.
+- `unity_write_and_compile` writes no file and returns the timeout error when Unity is too busy to clear the old log entries first. Otherwise it could report the errors of an earlier compile as new ones.
 - The server reads the optional HTTP header `X-Nexus-Timeout-Ms`, the time the client will still wait.
 
 ### Deprecated

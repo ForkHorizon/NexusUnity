@@ -194,7 +194,10 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
         return _invalid_params(f"{problem} NOT applied: no file was written.")
     confirm = args.get("confirm", True)
     start_time: float = time.time()
-    _transport.call_unity("clear_logs")
+    clear_resp = _transport.call_unity("clear_logs")
+    if _error_data(_error_object(clear_resp)).get("outcome") == "not_applied":
+        # Nothing is written yet, and the errors of an earlier compile would be reported as new ones.
+        return clear_resp
 
     write_errors: list[JsonObject] = []
     for file_info in files:

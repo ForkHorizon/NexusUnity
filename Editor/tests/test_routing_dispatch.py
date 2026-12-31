@@ -188,6 +188,23 @@ class RouteHandlerTests(unittest.TestCase):
 
         self.assertEqual(({"error": error}, 2), self._create_with_failed_transform(error))
 
+    def test_write_and_compile_writes_nothing_when_the_old_logs_stay(self) -> None:
+        data = {"code": "timeout", "outcome": "not_applied", "retryable": True}
+        busy = {"error": {"code": -32000, "message": "Unity was busy", "data": data}}
+        old_error = {"result": {"logs": [{"Type": "Error", "Message": "error CS0103 of an earlier compile"}]}}
+        ready = {"result": {"status": "Ready", "time_waited_seconds": 1.0}}
+
+        with (
+            patch(
+                "nexus_bridge._transport.call_unity", side_effect=[busy, {"result": "ok"}, old_error]
+            ) as mock_call_unity,
+            patch("nexus_bridge.routes_editor._wait_for_compilation", return_value=ready),
+        ):
+            response = routing.route_tool("write_and_compile", {"files": [{"path": "Assets/A.cs", "content": "a"}]})
+
+        self.assertEqual(busy, response)
+        mock_call_unity.assert_called_once_with("clear_logs")
+
 
 class ActionTypeTests(unittest.TestCase):
     def test_action_that_is_not_text_is_an_invalid_action(self) -> None:
