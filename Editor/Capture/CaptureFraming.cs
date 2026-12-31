@@ -1,6 +1,5 @@
 // Capture V2 crop, projection, and blit math for target framing.
 using System.Collections.Generic;
-using UnityEditor;
 using UnityEngine;
 
 namespace UnityMCP.Editor.Capture
@@ -187,33 +186,15 @@ namespace UnityMCP.Editor.Capture
         private static GameObject ByPath(string path)
         {
             bool hierarchy = !string.IsNullOrEmpty(path) && path.IndexOf('/') >= 0;
-            var matches = new List<GameObject>();
-            foreach (GameObject candidate in Resources.FindObjectsOfTypeAll<GameObject>())
-            {
-                if (candidate == null || EditorUtility.IsPersistent(candidate) || !candidate.scene.IsValid()) continue;
-                bool match = hierarchy ? HierarchyPath(candidate) == path : candidate.name == path;
-                if (match) matches.Add(candidate);
-            }
+            List<GameObject> matches = hierarchy
+                ? MCPServerMethods.FindSceneObjectsByPath(path)
+                : MCPServerMethods.FindSceneObjectsByPathEnd(path);
 
             if (matches.Count == 0)
                 throw new CaptureException(CaptureErrorCode.TargetNotFound, "The target object was not found.");
             if (matches.Count > 1)
                 throw new CaptureException(CaptureErrorCode.TargetNotFound, "The target name matches more than one object.");
             return matches[0];
-        }
-
-        private static string HierarchyPath(GameObject target)
-        {
-            var names = new List<string>();
-            Transform cursor = target.transform;
-            while (cursor != null)
-            {
-                names.Add(cursor.name);
-                cursor = cursor.parent;
-            }
-
-            names.Reverse();
-            return string.Join("/", names.ToArray());
         }
     }
 }

@@ -233,6 +233,10 @@ Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_proper
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 
+`regex` (raw `find_objects`): `query` is a case-insensitive regular expression on the object **name**, `type` is a **component type name** such as `Light` or `Button`, `tag` is a tag; an object must match all that are given. It returns at most 50 `objects`, plus `total` (all matches) and `truncated`. Objects inside prefab files are not returned.
+
+`path` (raw `find_by_path`): `query` is the scene path, for example `Canvas/Shop/Buy`. Inactive objects are found too (`data.active` is then `false`), and `data.path` has the full path. Without a leading `/`, the end of a path is enough if only one object matches (`Shop/Buy`). Several matches are an error that lists their ids. A miss names the deepest part of the path that exists, and its children.
+
 `references` with `symbol: {kind, type, name}` (or flat `kind`/`type`/`name`) calls `nexus.asset_impact` `find_references`; without it the target mode (`target_id` / `target_guid`) is unchanged. `impact` calls `analyze_change_impact` and needs `change` and `type` (`name` for field and method changes). Both accept `paths` and `max_results`.
 
 ### `unity_asset_manager`
