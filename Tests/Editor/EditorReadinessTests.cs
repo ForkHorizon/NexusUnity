@@ -14,6 +14,7 @@ namespace UnityMCP.Editor.Tests
     {
         int[] _savedSession;
         string _savedReason;
+        Func<bool> _savedIsCompiling;
 
         [SetUp]
         public void SetUp()
@@ -22,11 +23,14 @@ namespace UnityMCP.Editor.Tests
             _savedSession = EditorReadiness.CaptureSessionForTests();
             _savedReason = EditorReadiness.CaptureIdleReasonForTests();
             EditorReadiness.ResetForTests();
+            _savedIsCompiling = MCPServerMethods.IsCompilingNow;
+            MCPServerMethods.IsCompilingNow = () => false; // a new project can still compile while the tests run
         }
 
         [TearDown]
         public void TearDown()
         {
+            MCPServerMethods.IsCompilingNow = _savedIsCompiling;
             EditorReadiness.RestoreSessionForTests(_savedSession, _savedReason);
             EditorReadiness.EndTestOverride();
             EditorReadiness.PublishFromEditor();
@@ -457,6 +461,49 @@ namespace UnityMCP.Editor.Tests
         {
             foreach (string name in new[] { "ScheduleActivation", "ActivateEditor", "CacheApplicationPath", "osascript" })
                 AssertNoEditorSourceContains(name);
+        }
+
+        [Test]
+        public void SecondWrite_QueuedDuringACompile_SurvivesItsReload()
+        {
+            SecondWriteBeforeTheCompileIsReported();
+            EditorReadiness.NotifyBeforeReload();
+            MCPServerMethods.KeepQueuedRefreshOverReload();
+            EditorReadiness.NotifyDomainLoadedForTests();
+
+            Assert.IsFalse(EditorReadiness.Published.Ready, "The second file is not imported yet.");
+            Assert.IsTrue(EditorReadiness.ScriptRefreshQueued, "The static constructor must find the refresh.");
+
+            // A test cannot fire Unity's reload event, so the subscription is checked in the source.
+            string source = File.ReadAllText(Path.Combine(TestPaths.PackageRoot, "Editor/MCPServerMethods.Hierarchy.cs"));
+            StringAssert.Contains("beforeAssemblyReload += KeepQueuedRefreshOverReload", source);
+        }
+
+        [Test]
+        public void SecondWrite_RefreshedBeforeTheReload_WaitsForItsOwnCompile()
+        {
+            SecondWriteBeforeTheCompileIsReported();
+            MCPServerMethods.RunQueuedRefresh();
+            EditorReadiness.NotifyBeforeReload();
+            MCPServerMethods.KeepQueuedRefreshOverReload();
+            EditorReadiness.NotifyDomainLoadedForTests();
+
+            Assert.IsFalse(EditorReadiness.Published.Ready, "The reload belongs to the compile of the first write.");
+        }
+
+        // The first write is refreshed, the second is queued, and only then Unity reports the compile of the first.
+        static void SecondWriteBeforeTheCompileIsReported()
+        {
+            EditorReadiness.ArmScriptWrite();
+            EditorReadiness.NotifyRefreshInvoked();
+            MCPServerMethods.TriggerSafeAssetRefresh();
+            EditorReadiness.NotifyCompilationStarted();
+            // The handler of the second write waits for that compile and stays queued.
+            MCPServerMethods.IsCompilingNow = () => true;
+            MCPServerMethods.RunQueuedRefresh();
+            Assert.IsTrue(EditorReadiness.ScriptRefreshQueued);
+            MCPServerMethods.IsCompilingNow = () => false;
+            EditorReadiness.NotifyCompilationFinished(true);
         }
 
         static void ImportProbeFile()

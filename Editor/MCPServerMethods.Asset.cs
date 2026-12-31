@@ -166,7 +166,7 @@ namespace UnityMCP.Editor
             {
                 _saveAfterRefresh |= SavesAfterRefresh();
                 // Harmless if the first handler still waits, and it helps if that one was lost.
-                RunOnNextUpdate(RunQueuedRefresh);
+                QueueRefresh();
                 return RefreshingAnswer();
             }
 

@@ -212,6 +212,12 @@ namespace UnityMCP.Editor
         // Set by a call of the refresh route; a script write alone saves nothing. A script reload forgets it.
         private static bool _saveAfterRefresh;
 
+        // True from the moment a refresh is queued until its handler runs.
+        private static bool _refreshWaits;
+
+        /// <summary>Whether Unity compiles right now. Tests replace it, because they cannot start a compile.</summary>
+        internal static Func<bool> IsCompilingNow = () => EditorApplication.isCompiling;
+
         // One-shot update callback. A delayCall does not run while Unity is in the background.
         internal static void RunOnNextUpdate(Action action)
         {
@@ -226,34 +232,53 @@ namespace UnityMCP.Editor
 
         static MCPServerMethods()
         {
-            if (EditorReadiness.ScriptRefreshQueued)
-                RunOnNextUpdate(TriggerSafeAssetRefresh);
+            AssemblyReloadEvents.beforeAssemblyReload += KeepQueuedRefreshOverReload;
+            if (!EditorReadiness.ScriptRefreshQueued) return;
+            _refreshWaits = true;
+            RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
 
         // Arms the readiness latch now and refreshes on the next tick, whichever app is in front.
         internal static void TriggerSafeAssetRefresh()
         {
             EditorReadiness.ArmScriptWrite();
+            QueueRefresh();
+        }
+
+        private static void QueueRefresh()
+        {
+            _refreshWaits = true;
             RunOnNextUpdate(RunQueuedRefresh);
+        }
+
+        // Unity reports the start of a compile late, so the latch can take the compile of an earlier refresh for that
+        // of a write that is still queued, and that reload would open it. Arming again makes it wait for the new one.
+        internal static void KeepQueuedRefreshOverReload()
+        {
+            if (_refreshWaits && EditorReadiness.ScriptRefreshQueued) EditorReadiness.ArmScriptWrite();
         }
 
         internal static void RunQueuedRefresh()
         {
+            _refreshWaits = false;
             if (!EditorReadiness.ScriptRefreshQueued) return; // an earlier handler refreshed for this one
-            if (EditorApplication.isCompiling && !IsInPlayMode())
+            if (IsCompilingNow() && !IsInPlayMode())
             {
-                RunOnNextUpdate(RunQueuedRefresh);
+                QueueRefresh();
                 return;
             }
 
             bool save = _saveAfterRefresh;
             _saveAfterRefresh = false;
-            // The compile before this refresh failed, so no reload comes. Count from now on, or the latch may never open.
-            if (EditorUtility.scriptCompilationFailed) EditorReadiness.ArmScriptWrite();
+            // Only a compile that starts after this refresh counts. One seen before it may have failed, so that no
+            // reload comes and the latch never opens, or its reload may still come and would open it too early.
+            EditorReadiness.ArmScriptWrite();
             EditorReadiness.NotifyRefreshInvoked();
             AssetDatabase.Refresh();
             if (save) AssetDatabase.SaveAssets();
-            if (EditorReadiness.ScriptRefreshQueued) RunOnNextUpdate(TriggerSafeAssetRefresh);
+            if (!EditorReadiness.ScriptRefreshQueued) return;
+            _refreshWaits = true;
+            RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
     }
 }
