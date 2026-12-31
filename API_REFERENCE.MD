@@ -231,6 +231,8 @@ Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
+`set_property` takes `property_name`, `value` (any JSON value) and `component_name`. With `component_name` it is the same as `update_properties` with one field. Without it, it edits the object of `instance_id` itself: a field of the GameObject such as `m_Layer`, or a component or asset by its own id. In that form a whole number for an enum is its raw value, and `null` is not accepted.
+
 `read_fields` reads only the named fields of one component: `fields: ["m_Text", "m_Color"]` returns `{status, values: {name: value}}`. Only serialized fields can be read. A short name (`text` for `m_Text`) and a serialized path (`m_LocalPosition.x`) work. `null` means an empty reference or a name that does not exist; `get_schema` lists the names. For a type that cannot be shown, such as `AnimationCurve` or `Gradient`, the value is the name of the type. `unreadable_fields` appears only if Unity could not return a value.
 
 ### `unity_search_manager`
