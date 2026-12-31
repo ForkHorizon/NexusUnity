@@ -15,9 +15,13 @@ from .routes_base import (
     _compact,
     _dispatch,
     _error_object,
+    _first_present,
     _invalid_action,
+    _invalid_params,
+    _number_error,
     _result_object,
     agent_error,
+    json_type_name,
 )
 from .schemas import MCP_TOOLS
 
@@ -50,8 +54,11 @@ def _poll_test_results(
 
 
 def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
-    timeout = args.get("timeout_seconds", 180)
-    poll_interval = args.get("poll_interval_seconds", 1.0)
+    number_error = _number_error(args, "timeout_seconds", "poll_interval_seconds")
+    if number_error is not None:
+        return number_error
+    timeout = _first_present(args.get("timeout_seconds"), 180)
+    poll_interval = _first_present(args.get("poll_interval_seconds"), 1.0)
     start_time = time.time()
 
     prev_resp = _transport.call_unity("get_test_results")
@@ -159,8 +166,26 @@ def _route_list_tools(_: JsonObject) -> JsonRpcResponse:
     return {"result": {"tools": MCP_TOOLS}}
 
 
+def _files_problem(files: Any) -> str | None:
+    """The first wrong shape in ``files`` of write_and_compile, or None when all entries can be sent."""
+    if not isinstance(files, list):
+        return f"'files' must be an array, got {json_type_name(files)}."
+    for index, entry in enumerate(files):
+        if not isinstance(entry, dict):
+            return f"files[{index}] must be an object, got {json_type_name(entry)}."
+        path, content = entry.get("path"), entry.get("content")
+        if not isinstance(path, str) or not path:
+            return f"files[{index}].path must be a non-empty string, got {json_type_name(path)}."
+        if not isinstance(content, str):
+            return f"files[{index}].content must be a string, got {json_type_name(content)}."
+    return None
+
+
 def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
-    files = args.get("files", [])
+    files: Any = args.get("files")
+    problem = _files_problem(files)
+    if problem is not None:
+        return _invalid_params(f"{problem} NOT applied: no file was written.")
     confirm = args.get("confirm", True)
     start_time: float = time.time()
     _transport.call_unity("clear_logs")
@@ -407,8 +432,11 @@ def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, 
 
 
 def _route_wait(args: JsonObject) -> JsonRpcResponse:
+    number_error = _number_error(args, "timeout_seconds")
+    if number_error is not None:
+        return number_error
     condition: Any = args.get("condition")
-    timeout: float = args.get("timeout_seconds", 60)
+    timeout: float = _first_present(args.get("timeout_seconds"), 60)
     start_time: float = time.time()
 
     if condition == "compilation":

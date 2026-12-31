@@ -29,13 +29,36 @@ def _first_present(*values: Any) -> Any:
     return None
 
 
-def _alias(action_name: str | None, aliases: Mapping[str, str]) -> str | None:
-    if action_name is None:
-        return None
-    return aliases.get(action_name, action_name)
+def json_type_name(value: Any) -> str:
+    """The JSON name of a value for an error text; an empty text gets its own name."""
+    if value is None:
+        return "null"
+    if value == "":
+        return "empty string"
+    # bool stands before the numbers: in Python True is an int.
+    names = {str: "string", bool: "boolean", int: "number", float: "number", list: "array", dict: "object"}
+    return names.get(type(value), type(value).__name__)
 
 
-def _invalid_action(action_name: str | None, valid_actions: Sequence[str]) -> JsonRpcResponse:
+def _alias(action_name: Any, aliases: Mapping[str, str]) -> Any:
+    """The canonical action name; a value that is not text stays as it is and becomes an invalid action."""
+    return aliases.get(action_name, action_name) if isinstance(action_name, str) else action_name
+
+
+def _invalid_params(message: str) -> JsonRpcResponse:
+    return {"error": {"code": -32602, "message": f"Invalid params: {message}"}}
+
+
+def _number_error(args: JsonObject, *keys: str) -> JsonRpcResponse | None:
+    """An error for the first of ``keys`` that is neither null nor a number, else None."""
+    for key in keys:
+        value = args.get(key)
+        if value is not None and json_type_name(value) != "number":
+            return _invalid_params(f"'{key}' must be a number, got {json_type_name(value)}.")
+    return None
+
+
+def _invalid_action(action_name: Any, valid_actions: Sequence[str]) -> JsonRpcResponse:
     valid = ", ".join(valid_actions)
     error_payload = {
         "code": -32602,
