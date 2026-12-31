@@ -106,16 +106,18 @@ namespace UnityMCP.Editor
             if (p?["instance_id"] == null || p["index"] == null) throw new System.Exception("instance_id and index required");
             var go = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p)) as GameObject;
             if (go == null) throw new System.Exception("Object not found");
-            Undo.RecordObject(go.transform, "Set Sibling Index");
             var indexVal = p["index"];
+            int index;
             if (indexVal.Type == JTokenType.String)
             {
                 string s = indexVal.ToString().ToLower();
-                if (s == "first") go.transform.SetAsFirstSibling();
-                else if (s == "last") go.transform.SetAsLastSibling();
+                if (s == "first") index = 0;
+                else if (s == "last") index = int.MaxValue;
                 else throw new System.Exception("index must be int, 'first', or 'last'");
             }
-            else go.transform.SetSiblingIndex(indexVal.Value<int>());
+            else index = indexVal.Value<int>();
+            // RecordObject does not see a new order, so the scene would look saved.
+            Undo.SetSiblingIndex(go.transform, index, "Set Sibling Index");
             return new JObject { ["status"] = "Success", ["message"] = "OK" };
         }
 

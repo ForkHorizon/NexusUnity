@@ -1,12 +1,14 @@
 // EditMode tests for the refresh when the file of an open scene was changed outside Unity.
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 
 namespace UnityMCP.Editor.Tests
 {
@@ -31,6 +33,7 @@ namespace UnityMCP.Editor.Tests
             _savedReason = EditorReadiness.CaptureIdleReasonForTests();
             EditorReadiness.ResetForTests();
             _savedReport = OpenSceneFiles.LastReport;
+            OpenSceneFiles.StoreReport(new JArray()); // a reload that nobody was told about would be in every new list
             MCPServerMethods.Init();
 
             _activeBefore = SceneManager.GetActiveScene();
@@ -369,6 +372,118 @@ namespace UnityMCP.Editor.Tests
             EditorSceneManager.SaveScene(Probe);
             OpenSceneFiles.Refresh(false);
             CollectionAssert.IsEmpty(EditorIdleScenes());
+        }
+
+        [TestCase("conflict", "merge conflict markers")]
+        [TestCase("garbage", "%YAML")]
+        [TestCase("newline", "%YAML")]
+        [TestCase("header", "no objects")]
+        [TestCase("nul", "NUL")]
+        public void BrokenFile_KeepsTheOpenScene(string kind, string cause)
+        {
+            string good = File.ReadAllText(ScenePath).Replace("NexusProbeA", "NexusProbeB");
+            GameObject kept = Find("NexusProbeA");
+            File.WriteAllText(ScenePath, Broken(kind, good));
+            JToken answer = MCPServerMethods.RefreshAssets(false);
+            Assert.AreEqual("Partial", (string)answer["status"]);
+            StringAssert.Contains(cause, (string)answer["hint"]);
+
+            for (int round = 0; round < 2; round++) // the same broken file is reported again
+            {
+                LogAssert.Expect(LogType.Error, new Regex(ScenePath + " was not loaded from disk"));
+                JArray scenes = OpenSceneFiles.Refresh(false);
+                Assert.AreEqual("reload_failed", (string)scenes.Single()["result"]);
+                StringAssert.Contains(cause, (string)scenes[0]["reason"]);
+                StringAssert.Contains("refresh again", (string)scenes[0]["reason"]);
+                Assert.IsTrue(kept != null, "The open scene must stay.");
+                Assert.IsFalse(Probe.isDirty);
+            }
+
+            File.WriteAllText(ScenePath, good);
+            AssertOnlyEntry(OpenSceneFiles.Refresh(false), "reloaded");
+            CollectionAssert.Contains(NamesIn(Probe), "NexusProbeB");
+        }
+
+        static string Broken(string kind, string good)
+        {
+            int middle = good.IndexOf("--- !u!", good.Length / 2, System.StringComparison.Ordinal);
+            switch (kind)
+            {
+                case "conflict": return good.Insert(middle, "<<<<<<< HEAD\n=======\n>>>>>>> other\n");
+                case "garbage": return "not a scene\n";
+                case "newline": return "\n";
+                case "header": return good.Substring(0, good.IndexOf("--- !u!", System.StringComparison.Ordinal));
+                default: return good.Insert(middle, "\0");
+            }
+        }
+
+        [Test]
+        public void UnusualButGoodFile_IsLoaded()
+        {
+            for (int i = 0; i < 2000; i++) SceneManager.MoveGameObjectToScene(new GameObject("NexusMany" + i), Probe);
+            const string lines = "Nexus\n=======\n<<<<<<< a\n>>>>>>> b"; // Unity indents or escapes the lines of a text
+            SceneManager.MoveGameObjectToScene(new GameObject(lines), Probe);
+            EditorSceneManager.SaveScene(Probe);
+            int roots = Probe.rootCount;
+            const string name = "Nexus ======= <<<<<<< >>>>>>> B";
+            string text = File.ReadAllText(ScenePath).Replace("NexusProbeA", name).Replace("\n", "\r\n");
+            File.WriteAllText(ScenePath, text, new System.Text.UTF8Encoding(true));
+
+            AssertOnlyEntry(OpenSceneFiles.Refresh(false), "reloaded");
+            CollectionAssert.Contains(NamesIn(Probe), name);
+            CollectionAssert.Contains(NamesIn(Probe), lines);
+            Assert.AreEqual(roots, Probe.rootCount);
+            Assert.IsNull(OpenSceneFiles.LastReport[0]["warning"]);
+        }
+
+        [Test]
+        public void TruncatedFile_IsReportedWithAWarning()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string good = File.ReadAllText(ScenePath);
+            int transform = good.IndexOf("--- !u!4 ", good.IndexOf("NexusProbeA", System.StringComparison.Ordinal), System.StringComparison.Ordinal);
+            File.WriteAllText(ScenePath, good.Substring(0, transform));
+            AssertOnlyEntry(OpenSceneFiles.Refresh(false), "reloaded");
+            OpenSceneFiles.Refresh(false);
+
+            JArray scenes = EditorIdleScenes();
+            AssertOnlyEntry(scenes, "reloaded");
+            StringAssert.Contains("Do not save", (string)scenes[0]["warning"] ?? "");
+            StringAssert.Contains("Problem detected while opening the Scene file", (string)scenes[0]["warning"]);
+
+            File.WriteAllText(ScenePath, good);
+            OpenSceneFiles.Refresh(false);
+            scenes = EditorIdleScenes();
+            AssertOnlyEntry(scenes, "reloaded");
+            Assert.IsNull(scenes[0]["warning"], "The complete file is loaded now.");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SetSiblingIndex_IsAnUnsavedChange(bool isRoot)
+        {
+            GameObject moved = Find("NexusProbeA");
+            if (!isRoot)
+            {
+                moved = new GameObject("NexusFirst");
+                moved.transform.SetParent(Find("NexusProbeA").transform);
+                new GameObject("NexusSecond").transform.SetParent(Find("NexusProbeA").transform);
+            }
+
+            moved.transform.SetAsFirstSibling();
+            EditorSceneManager.SaveScene(Probe);
+            Assert.IsFalse(Probe.isDirty);
+
+            var request = new JObject { ["jsonrpc"] = "2.0", ["method"] = "set_sibling_index", ["id"] = 1 };
+            request["params"] = new JObject { ["instance_id"] = moved.GetRawId(), ["index"] = "last" };
+            StringAssert.Contains("Success", MCPServerMethods.ProcessJsonRpc(request.ToString()));
+            int last = (isRoot ? Probe.rootCount : moved.transform.parent.childCount) - 1;
+            Assert.AreEqual(last, moved.transform.GetSiblingIndex());
+            Assert.IsTrue(Probe.isDirty);
+
+            ShellEdit();
+            AssertOnlyEntry(OpenSceneFiles.Refresh(false), "conflict", "unsaved_scene");
+            Assert.AreEqual(last, moved.transform.GetSiblingIndex());
         }
 
         static JArray EditorIdleScenes(JArray delivered = null)

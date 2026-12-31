@@ -5,10 +5,12 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace UnityMCP.Editor
@@ -26,6 +28,7 @@ namespace UnityMCP.Editor
         private const string HashKey = "Nexus.SceneFile.";
         private const string ReportKey = "Nexus.SceneFileReport";
         private const string Unreadable = "unreadable";
+        private static readonly string[] ConflictMarkers = { "<<<<<<<", "=======", ">>>>>>>" };
         private const string EmptyFileHash = "D41D8CD98F00B204E9800998ECF8427E";
 
         private const string WillReload = "will_reload";
@@ -83,8 +86,10 @@ namespace UnityMCP.Editor
             foreach (JToken old in LastReport.Where(entry => (string)entry["result"] == Reloaded || entry["ids_changed"] != null))
             {
                 JToken now = report.FirstOrDefault(entry => (string)entry["path"] == (string)old["path"]);
-                if (now == null) report.Add(new JObject { ["path"] = old["path"], ["result"] = Reloaded });
-                else if ((string)now["result"] != Reloaded) now["ids_changed"] = true;
+                if ((string)now?["result"] == Reloaded) continue;
+                if (now == null) report.Add(now = new JObject { ["path"] = old["path"], ["result"] = Reloaded });
+                else now["ids_changed"] = true;
+                if (old["warning"] != null) now["warning"] = old["warning"];
             }
 
             StoreReport(report);
@@ -162,6 +167,8 @@ namespace UnityMCP.Editor
             finally
             {
                 foreach (JToken entry in scenes.Where(entry => (string)entry["result"] == WillReload)) entry["result"] = ReloadFailed;
+                foreach (JToken entry in scenes.Where(entry => (string)entry["result"] == ReloadFailed && entry["reason"] != null))
+                    LogReloadFailed((string)entry["path"], (string)entry["reason"]);
                 AddToReport(scenes);
                 if (HasInternalMethods && !EditorApplication.isPlaying) ClearMethod.Invoke(null, null);
             }
@@ -176,12 +183,13 @@ namespace UnityMCP.Editor
         {
             if (scenes.Count == 0) return answer;
             answer["scenes"] = scenes;
-            bool leftUnread = scenes.Any(entry => (string)entry["result"] == Conflict || (string)entry["result"] == NotLoaded);
+            bool leftUnread = scenes.Any(entry => new[] { Conflict, NotLoaded, ReloadFailed }.Contains((string)entry["result"]));
             if (leftUnread && ((string)answer["status"] == "Refreshing" || (string)answer["status"] == "Success"))
                 answer["status"] = "Partial";
 
             string[] words = scenes.Select(entry => (string)(entry["reason"] ?? entry["result"])).ToArray();
-            IEnumerable<string> hints = Sentences.Where(row => words.Contains(row.Word)).Select(row => row.Sentence);
+            IEnumerable<string> hints = Sentences.Where(row => words.Contains(row.Word)).Select(row => row.Sentence)
+                .Concat(scenes.Where(entry => (string)entry["result"] == ReloadFailed).Select(entry => (string)entry["reason"]));
             if (answer["hint"] != null) hints = hints.Prepend((string)answer["hint"]);
             answer["hint"] = string.Join(" ", hints);
             return answer;
@@ -191,8 +199,47 @@ namespace UnityMCP.Editor
         {
             string hash = HashOf(scene.path);
             PrefabStage prefab = PrefabStageUtility.GetCurrentPrefabStage();
-            return Decide(hash != null && hash != EmptyFileHash, scene.isDirty, prefab != null && prefab.scene.isDirty,
+            JObject decision = Decide(hash != null && hash != EmptyFileHash, scene.isDirty, prefab != null && prefab.scene.isDirty,
                 HasInternalMethods, SceneManager.sceneCount);
+            string problem = (string)decision["result"] == WillReload ? ProblemIn(scene.path) : null;
+            if (problem == null) return decision;
+            // Without the internal methods nothing could stop Unity's dialog for a scene that is not loaded.
+            if (!HasInternalMethods) return new JObject { ["result"] = Refused };
+            return new JObject
+            {
+                ["result"] = ReloadFailed,
+                ["reason"] = $"The Editor keeps its version, because {problem}. Repair the file, then refresh again. Saving the scene overwrites the file."
+            };
+        }
+
+        // Unity loads a file that it cannot parse as an empty scene and says that it worked, so the next save would
+        // destroy the file. Null if nothing is wrong.
+        private static string ProblemIn(string path)
+        {
+            try
+            {
+                using (var reader = new StreamReader(OpenFile(path), Encoding.UTF8, false))
+                {
+                    // Only a project that does not force text can have a binary scene. It starts with a zero.
+                    if (EditorSettings.serializationMode != SerializationMode.ForceText && reader.Peek() == 0) return null;
+                    string line = reader.ReadLine();
+                    if (line == null || !line.StartsWith("%YAML", StringComparison.Ordinal)) return "the file does not start with %YAML";
+                    bool hasObjects = false;
+                    for (; line != null; line = reader.ReadLine())
+                    {
+                        if (line.IndexOf('\0') >= 0) return "the file has NUL bytes";
+                        if (ConflictMarkers.Any(marker => line.StartsWith(marker, StringComparison.Ordinal)))
+                            return "the file has merge conflict markers";
+                        hasObjects |= line.StartsWith("--- !u!", StringComparison.Ordinal);
+                    }
+
+                    return hasObjects ? null : "the file has no objects";
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                return "the file cannot be read";
+            }
         }
 
         // The import before this ran code of the project, so everything is read and decided once more.
@@ -219,12 +266,23 @@ namespace UnityMCP.Editor
 
             bool wasActive = SceneManager.GetActiveScene() == scene;
             string remembered = Remembered(path);
+            string firstError = null;
+            void NoteError(string message, string stackTrace, LogType type)
+            {
+                if (type != LogType.Log && type != LogType.Warning) firstError = firstError ?? message.Split('\n')[0];
+            }
+
+            Application.logMessageReceived += NoteError;
             bool loaded = LoadFromDisk(scene, path);
+            Application.logMessageReceived -= NoteError;
             // The event sceneOpened has stored a newer hash.
             SetRemembered(path, loaded ? hash : remembered);
             if (!loaded) return;
 
             entry["result"] = Reloaded;
+            if (firstError != null)
+                entry["warning"] = $"Unity logged an error while it loaded the file: {firstError} Parts of the scene can be missing. "
+                    + "Do not save the scene before the file is complete and refreshed again.";
             scene = SceneManager.GetSceneByPath(path);
             if (wasActive && SceneManager.GetActiveScene() != scene) SceneManager.SetActiveScene(scene);
         }
@@ -254,13 +312,15 @@ namespace UnityMCP.Editor
 
         private static void SetRemembered(string path, string hash) => SessionState.SetString(HashKey + path, hash);
 
+        private static FileStream OpenFile(string path) =>
+            new FileStream(FileUtil.GetPhysicalPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
         // Null if the file is missing or cannot be read.
         private static string HashOf(string path)
         {
             try
             {
-                using (var file = new FileStream(FileUtil.GetPhysicalPath(path), FileMode.Open, FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete))
+                using (FileStream file = OpenFile(path))
                 using (MD5 md5 = MD5.Create())
                     return BitConverter.ToString(md5.ComputeHash(file)).Replace("-", "");
             }
