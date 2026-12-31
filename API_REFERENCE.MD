@@ -37,6 +37,7 @@ Schema compatibility notes:
 - `write_file` and `write_files_batch` create missing parent directories after path validation.
 - `invoke_method.arguments` is an optional JSON array of positional arguments.
 - `click_object_in_game` accepts either `instance_id` or hierarchy `path`.
+- `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted`: the event is queued in the Input System only. Games that read the old `UnityEngine.Input`, and UI driven by `StandaloneInputModule`, do not see it, and the effect is not checked. An unknown `action` answers `Failed` and queues nothing.
 
 ### Raw Tool Catalog
 
