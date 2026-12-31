@@ -9,12 +9,17 @@ All notable public changes to Nexus Unity are documented here.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
+- `update_component`, `update_scriptable_object` and `create_hierarchy`: a value that cannot be written is now an entry in `errors` that says what the field needs. Before, it was skipped and counted as updated. This covers types without a converter (quaternion, `Vector2Int`, `LayerMask`, animation curves and others), colours as objects, unknown enum names, enum numbers outside the list, wrong or unknown keys in vectors, `Rect`, `Bounds` and nested objects, and a single value for an array. Two values that were stored before are refused too: JSON `true` for an enum with a member named `True` (send the text `"True"`), and a list of `null` for a `[SerializeReference]` list.
+- `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
 - Taking a picture of the Game view or the Scene view in a project with the colour space Gamma no longer writes the warning "Requested RenderTexture with sRGB format" to the Console each time. The pictures are the same as before.
 - If a Unity version hides the Game view texture, `nexus.capture_game_view` says so (`capture_failed`, not retryable) instead of asking for an open Game view.
 - A text that looks like a date, such as `2026-12-24T15:02:11Z`, reaches every method as it was sent. Before, the server turned it into a date: PlayerPrefs and text fields stored another text with `Success`, searches found nothing, and a JSON-RPC `id` of this form came back changed. Auto Setup no longer rewrites such texts of other servers in a client config.
+- An object reference is no longer cleared when the new value does not fit: an id that no object has, an id sent as text, a path without an asset, an empty text (send `null` to clear the field), an unknown `guid` or `file_id`, or an object of the wrong type (#74). The field keeps its old reference and the answer lists the error.
+- A failed value inside an array or nested object no longer leaves the field half written. A nested object that is reached through a circle of `[SerializeReference]` objects is written completely; before, some of its fields could be skipped.
+- A decimal number written to a text field has a point, whatever the language settings of the computer are.
 
 ## [1.7.0] - 2026-12-30
 

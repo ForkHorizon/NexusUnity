@@ -128,7 +128,7 @@ MCP bridge:
 Version 1.6.2 preserves backward compatibility while correcting public contracts found during API stress validation:
 
 - `unity_write_and_compile` is the supported public MCP macro for write, wait, and compiler-feedback workflows. Any old documentation wording that says `unity_apply_code_change` should be treated as stale.
-- `update_component` should use a `properties` object for new callers; `json_data` remains accepted for existing callers.
+- `update_component` should use a `properties` object for new callers; `json_data` remains accepted for existing callers. A value that cannot be written is listed in `errors`, and the field keeps its old value. The same holds for `update_scriptable_object` and for property values in `create_hierarchy`.
 - `unity_scene_manager` aliases such as `create_scene`, `open_scene`, `save_scene`, and `list_scenes` preserve action-specific required parameters.
 - `create_scene` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`.
