@@ -286,6 +286,41 @@ namespace UnityMCP.Editor.Tests
             }
         }
 
+        [Test]
+        public void HiddenReferenceInACircle_IsCutInBothPlaces()
+        {
+            var ordinary = ScriptableObject.CreateInstance<OrdinaryHolder>();
+            try
+            {
+                HiddenFields owner = ordinary.managed;
+                owner.behindStruct = owner;
+                owner.behindList.next = owner.behindList;
+                owner.behindReference.next = owner;
+
+                var parameters = new JObject { ["instance_id"] = ordinary.GetRawId() };
+                var request = new JObject { ["jsonrpc"] = "2.0", ["method"] = "inspect_object", ["params"] = parameters, ["id"] = 1 };
+                JToken managed = JObject.Parse(MCPServerMethods.ProcessJsonRpc(request.ToString()))["result"]["managed"];
+
+                foreach (JToken place in new[] { managed["tail"], managed })
+                    AssertSameAs("managed", place["behindStruct"]);
+                foreach (JToken place in new[] { managed["tails"][0], managed })
+                {
+                    Assert.AreEqual("list", (string)place["behindList"]["label"]);
+                    AssertSameAs("managed.behindList", place["behindList"]["next"]);
+                }
+                foreach (JToken place in new[] { managed["reference"], managed })
+                {
+                    Assert.AreEqual("reference", (string)place["behindReference"]["label"]);
+                    AssertSameAs("managed", place["behindReference"]["next"]);
+                }
+                Assert.AreEqual(9, (int)managed["last"]);
+            }
+            finally
+            {
+                Object.DestroyImmediate(ordinary);
+            }
+        }
+
         private static void AssertAnsweredAsBefore(Object target, bool detailed)
         {
             var request = JObject.FromObject(new { jsonrpc = "2.0", method = "inspect_object", id = 1 });
@@ -371,6 +406,20 @@ namespace UnityMCP.Editor.Tests
             public UnityEvent happened = new UnityEvent();
             public AnimationCurve curve = AnimationCurve.Linear(0, 0, 1, 1);
             public List<Tail> tails = new List<Tail> { new Tail { weight = 3 } };
+            public HiddenFields nested = new HiddenFields();
+            [SerializeReference] public HiddenFields managed = new HiddenFields();
+        }
+
+        [System.Serializable]
+        private class HiddenFields : SerializePropertyNode
+        {
+            public Tail tail;
+            [HideInInspector, SerializeReference] public SerializePropertyNode behindStruct = new SerializePropertyNode { label = "struct" };
+            public List<Tail> tails = new List<Tail> { new Tail { weight = 4 } };
+            [HideInInspector, SerializeReference] public SerializePropertyNode behindList = new SerializePropertyNode { label = "list" };
+            [SerializeReference] public SerializePropertyNode reference = new SerializePropertyNode { label = "shown" };
+            [HideInInspector, SerializeReference] public SerializePropertyNode behindReference = new SerializePropertyNode { label = "reference" };
+            public int last = 9;
         }
     }
 

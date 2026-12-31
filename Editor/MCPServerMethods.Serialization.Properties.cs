@@ -12,8 +12,14 @@ namespace UnityMCP.Editor
         // Managed objects already written out below one top-level property: id -> path of the first place.
         private sealed class ManagedReferenceWalk
         {
-            internal readonly Dictionary<long, string> Shown = new Dictionary<long, string>();
+            internal readonly Dictionary<long, string> Shown;
             internal int Depth;
+
+            internal ManagedReferenceWalk(ManagedReferenceWalk parent = null)
+            {
+                Shown = parent == null ? new Dictionary<long, string>() : new Dictionary<long, string>(parent.Shown);
+                Depth = parent?.Depth ?? 0;
+            }
         }
 
         private static JToken SerializeProperty(SerializedProperty prop, bool detailed = false, ManagedReferenceWalk walk = null)
@@ -78,23 +84,28 @@ namespace UnityMCP.Editor
 
             walk.Shown[id] = prop.propertyPath;
             walk.Depth++;
-            SerializedProperty child = prop.Copy();
-            SerializedProperty end = prop.GetEndProperty();
-            bool enter = true;
-            while (child.Next(enter) && !IsEnd(child, prop, end))
-            {
-                enter = false;
-                result[child.name] = SerializeProperty(child, detailed, walk);
-            }
+            AddChildren(result, prop, detailed, walk);
             walk.Depth--;
             return result;
         }
 
-        // EqualContents compares the data, not the path: in a circle a child of prop can be the same data as the end.
-        private static bool IsEnd(SerializedProperty child, SerializedProperty prop, SerializedProperty end)
+        private static void AddChildren(JObject target, SerializedProperty prop, bool detailed, ManagedReferenceWalk walk)
         {
-            return SerializedProperty.EqualContents(child, end)
-                && !child.propertyPath.StartsWith(prop.propertyPath + ".", System.StringComparison.Ordinal);
+            SerializedProperty child = prop.Copy();
+            SerializedProperty end = prop.GetEndProperty();
+            bool enter = true;
+            while (child.Next(enter))
+            {
+                enter = false;
+                // EqualContents compares the data, not the path: in a circle a child inside prop can equal the end.
+                bool inside = child.depth > prop.depth
+                    || child.propertyPath.StartsWith(prop.propertyPath + ".", System.StringComparison.Ordinal);
+                if (!inside && SerializedProperty.EqualContents(child, end)) break;
+
+                // The end skips hidden fields, so a hidden sibling is listed here too. Its own place comes later,
+                // so what this copy shows must not count as written out.
+                target[child.name] = SerializeProperty(child, detailed, inside ? walk : new ManagedReferenceWalk(walk));
+            }
         }
 
         private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
@@ -113,14 +124,7 @@ namespace UnityMCP.Editor
             if (prop.propertyType == SerializedPropertyType.Generic)
             {
                 JObject dict = new JObject();
-                SerializedProperty childProp = prop.Copy();
-                SerializedProperty endProp = childProp.GetEndProperty();
-                bool enter = true;
-                while (childProp.Next(enter) && !IsEnd(childProp, prop, endProp))
-                {
-                    enter = false;
-                    dict[childProp.name] = SerializeProperty(childProp, detailed, walk);
-                }
+                AddChildren(dict, prop, detailed, walk);
                 return dict;
             }
 
