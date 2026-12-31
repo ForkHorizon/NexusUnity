@@ -15,6 +15,7 @@ from .routes_base import (
     _error_object,
     _invalid_action,
     _result_object,
+    agent_error,
 )
 from .schemas import MCP_TOOLS
 
@@ -170,7 +171,7 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
         )
         write_error = _error_object(write_resp)
         if write_error is not None:
-            write_errors.append({"path": file_info["path"], "error": write_error})
+            write_errors.append({"path": file_info["path"], "error": agent_error(write_error)})
 
     if write_errors:
         return {"result": {"status": "Failed", "message": "Failed to write some files", "errors": write_errors}}
@@ -220,6 +221,35 @@ def _run_tests_wait_action(args: JsonObject) -> JsonRpcResponse:
     return _run_tests_wait(args)
 
 
+def _empty_logs_hint(text: str, is_type: bool) -> str:
+    """Say why a filtered read_logs found nothing, so that "no entries" is not taken for "no errors"."""
+    if is_type:
+        reason = f"No entry has the type '{text}'. error, exception, warning and log are separate types."
+    else:
+        reason = f"No entry contains '{text}'. The filter is plain text, not a regex, and case-sensitive."
+    return f"{reason} Entries from before the last script reload or clear_logs are gone."
+
+
+def _read_logs(args: JsonObject) -> JsonRpcResponse:
+    """Read the console; ``filter`` is a log type or a text, and the server applies it before ``count``."""
+    count = args.get("count")
+    params: JsonObject = {"count": 100 if count is None else count}
+    text = args.get("filter")
+    if text is None or text == "":
+        return _transport.call_unity("read_logs", params)
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
+        text = str(text)
+    if not isinstance(text, str):
+        return {"error": {"code": -32602, "message": "filter must be text. Nothing was read."}}
+    is_type = text.lower() in ("error", "exception", "warning", "log")
+    params["filter_type" if is_type else "search_text"] = text
+    response = _transport.call_unity("read_logs", params)
+    result = _result_object(response)
+    if isinstance(params["count"], int) and params["count"] > 0 and result.get("logs") == []:
+        result["hint"] = _empty_logs_hint(text, is_type)
+    return response
+
+
 _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     "undo": _call("undo"),
     "redo": _call("redo"),
@@ -231,7 +261,7 @@ _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     ),
     "step": _call("step_frame"),
     "menu": lambda args: _transport.call_unity("execute_menu_item", {"item_path": args.get("item_path")}),
-    "read_logs": lambda args: _transport.call_unity("read_logs", {"count": args.get("count", 100)}),
+    "read_logs": _read_logs,
     "clear_logs": _call("clear_logs"),
     "get_state": _call("get_editor_state"),
     "get_server_status": _call("get_server_status"),

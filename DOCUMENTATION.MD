@@ -121,6 +121,7 @@ MCP bridge:
 - For small reads use `unity_hierarchy_manager` `get` (one GameObject and its direct children) and `unity_component_manager` `read_fields` (named fields of one component) instead of a scene dump.
 - Raw `run_tests` returns `Submitted` when Unity accepts the asynchronous request; it does not confirm that execution has begun or completed. `unity_editor_controller` `run_tests_wait` waits in the Python bridge by polling raw `get_test_results` instead of blocking the Unity main thread. Polling rides out short connection drops while tests restart the server, and a timeout reports the last connection error as `last_error`.
 - `unity_editor_controller` also exposes `get_tool_usage_stats` and `reset_tool_usage_stats` so diagnostics are not split between raw and manager workflows.
+- `unity_editor_controller` `read_logs` takes `filter`: a type (`error`, `exception`, `warning`, `log`) or a text, for example `error CS`.
 - `unity_ui_automation` passes through `deep`, `max_depth`, and `max_elements` for UI hierarchy reads, `class_name`, `max_depth`, and `max_results` for queries, and window rect/snapshot actions for layout checks.
 
 ## Current Compatibility Decisions
@@ -193,6 +194,7 @@ PlayerPrefs cleanup should use specific disposable keys. Bulk cleanup requires `
 - Auto Setup reports success but the client does not connect: confirm you used the card for the client you actually run (Claude Code reads `.mcp.json`, not the Claude Desktop config), then reload the client (`/mcp` in Claude Code) after starting the Nexus server.
 - Bridge fails to launch on Windows: verify a Python 3 interpreter is on `PATH` (`python --version` or `py --version`); the generated config uses `python3`, `python`, or `py` in that order.
 - Gemini card shows `Not found` or disabled Auto Setup: the CLI is not on the Editor's `PATH`. Install it and ensure `where gemini` (Windows) or `which gemini` (macOS/Linux) resolves, or use `Copy Config`.
+- You need the C# stack trace of a failed tool call: the MCP answer leaves it out. Run the same call in command line mode (`python3 nexus_unity_bridge.py <tool without unity_> key=value`) or send the raw HTTP request; both show `error.data.stackTrace`. For a file that `write_and_compile` could not write, call `write_file` with `path`, `content` and `confirm=true` instead.
 
 ## Packaging Rules
 

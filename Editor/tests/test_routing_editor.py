@@ -251,5 +251,14 @@ class PlayAndPauseStateTests(unittest.TestCase):
                 mock_call_unity.assert_not_called()
 
 
+class WriteErrorTests(unittest.TestCase):
+    def test_write_errors_have_no_stack_trace(self) -> None:
+        failed = {"error": {"code": -32000, "message": "disk full", "data": {"stackTrace": "at X"}}}
+        with patch("nexus_bridge._transport.call_unity", return_value=failed):
+            response = routing._route_write_and_compile({"files": [{"path": "Assets/A.cs", "content": "a"}]})
+
+        self.assertEqual({"code": -32000, "message": "disk full"}, response["result"]["errors"][0]["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

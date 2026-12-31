@@ -67,6 +67,7 @@ namespace UnityMCP.Editor
             if (go == null) throw new System.Exception("Object not found");
             Undo.RecordObject(go, "Set Active");
             go.SetActive(p["active"].Value<bool>());
+            if (PrefabUtility.IsPartOfPrefabInstance(go)) PrefabUtility.RecordPrefabInstancePropertyModifications(go);
             return new JObject { ["status"] = "Success", ["message"] = "OK" };
         }
 

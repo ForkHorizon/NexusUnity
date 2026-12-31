@@ -201,6 +201,15 @@ namespace UnityMCP.Editor
             }
         }
 
+        /// <summary>The app that was in front before Unity was raised; empty if none is stored or off the main thread.</summary>
+        internal static string PreviousApp => _isMainThread ? SessionState.GetString(PrevAppKey, "") : "";
+
+        /// <summary>Drops the stored app without activating it, so that a later script reload cannot raise it.</summary>
+        internal static void ForgetPreviousApp()
+        {
+            if (_isMainThread) SessionState.SetString(PrevAppKey, "");
+        }
+
         public static void ReturnToPreviousApp()
         {
             try
