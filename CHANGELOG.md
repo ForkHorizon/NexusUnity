@@ -22,6 +22,7 @@ All notable public changes to Nexus Unity are documented here.
 - macOS: starting or stopping Play through Nexus no longer brings Unity to the front, and Nexus no longer gives the focus back to the previous app while Play starts. That focus change reached the game in its first frames, so games that pause on focus loss paused themselves. Unity now stays where it is when Play stops; bring it to the front yourself if you want to look at the Editor.
 - `unity_editor_controller` `read_logs` no longer drops `filter`. `error`, `exception`, `warning` and `log` select this type, any other text selects entries that contain it. Before, the filter was ignored and all entries came back. An empty result now has a `hint` (#197).
 - `set_active` on a prefab instance is no longer lost when the scene is saved in the same batch while the prefab asset has unsaved changes.
+- A refresh that a script write had queued before a domain reload now also runs while Unity is in the background, and so does `MCPServer.Start()` when it is called from another thread. Both waited for `EditorApplication.delayCall`, which Unity does not run in the background.
 
 ## [1.7.0] - 2026-12-30
 
