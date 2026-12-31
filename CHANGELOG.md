@@ -24,6 +24,7 @@ All notable public changes to Nexus Unity are documented here.
 - `update_scriptable_object` and `patch_scriptable_object` answer `Partial` instead of `Partial Success`, and `Failed` when nothing was updated; then nothing is saved. The answer has the asset `path`. An asset is refused if an importer makes it from a source file, or if its file is missing or write-protected.
 - `refresh_asset_database` (`refresh_assets`, `asset_manager` `refresh`) answers `status: "Refreshing"` in Edit Mode, with a `hint` and without `compiler_errors`, and readiness stays not-ready until the refresh, compile and reload are over. It used to answer `Success` before anything had happened. Call `unity_wait` after it. Inside `batch_execute` the refresh now runs after the whole batch.
 - `refresh_asset_database` returns `scenes` when the file of an open scene was changed outside Unity, and `status: "Partial"` when such an edit was not loaded (unsaved changes, or Play Mode). `unity_wait` with `condition: "compilation"`, `unity_write_and_compile` and the raw `is_editor_idle` return `scenes` with the result. A reload stays in the list, also over later refreshes and script reloads, until `unity_wait` or `unity_write_and_compile` has returned it.
+- `is_editor_idle`, `get_server_status.readiness`, `wait_for_editor_idle` and `wait_for_asset_import_idle` return `compile_failed`. `refresh_asset_database` returns it, with a sentence in `hint`, while the code is broken. In Play Mode its status is `Failed` with `code: "compile_errors"` instead of `Error`.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
@@ -65,6 +66,7 @@ All notable public changes to Nexus Unity are documented here.
 - Saving a scene starts a new undo step. Before, a change that put back what the save had just written could leave the scene marked as saved, and loading the scene again lost it.
 - A refresh does not load the file of an open scene that is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes): Unity would show an empty scene, and the next save would destroy the file. The scene stays open and is reported as `reload_failed` with a `reason`. If the file looks cut off, the scene is loaded and the entry has a `warning`.
 - `set_sibling_index` marks the scene as changed and can be undone. Before, the new order was lost when the scene was loaded again.
+- Code that does not compile was reported as good. `unity_wait` with `compilation` now ends with `Failed` and `code: "compile_errors"` instead of `Ready`, `unity_wait` with `editor_idle` adds `compile_failed: true`, and `unity_write_and_compile` is `Failed` even if the log list is empty. Unity's own flag decides, so `clear_logs` no longer hides a broken compile. Run `Auto Setup` again after the update to get the new bridge.
 
 ## [1.7.0] - 2026-12-30
 

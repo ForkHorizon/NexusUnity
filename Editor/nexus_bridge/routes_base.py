@@ -11,6 +11,12 @@ JsonObject = dict[str, Any]
 JsonRpcResponse = dict[str, Any]
 ActionHandler = Callable[[JsonObject], JsonRpcResponse]
 
+COMPILE_FAILED_HINT = (
+    'The code does not compile; Unity runs the OLD code. unity_editor_controller(action="read_logs") shows the '
+    "errors; if it shows none, the list was cleared and only Unity's Console window still has them. "
+    "After a repair call refresh_assets, then wait again."
+)
+
 
 def _dispatch(handlers: Mapping[str, ActionHandler], action: Any, args: JsonObject) -> JsonRpcResponse | None:
     """Run the handler registered for ``action``; None when the action is unknown or not a string."""
@@ -72,6 +78,11 @@ def _result_object(response: JsonRpcResponse | None) -> JsonObject:
         return {}
     result_payload = response.get("result")
     return result_payload if isinstance(result_payload, dict) else {}
+
+
+def _compile_failed_keys(state: JsonObject) -> JsonObject:
+    """Extra answer keys while the code is broken; empty when it compiles, or when an older package does not say."""
+    return {"compile_failed": True, "hint": COMPILE_FAILED_HINT} if state.get("compile_failed") is True else {}
 
 
 def _error_object(response: JsonRpcResponse | None) -> JsonObject | None:
