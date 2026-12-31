@@ -161,6 +161,44 @@ class RouteHandlerTests(unittest.TestCase):
             mock_call_unity.call_args_list,
         )
 
+    def test_asset_read_and_update_route_to_scriptable_object_methods(self) -> None:
+        path = "Assets/Levels.asset"
+        properties = {"levels.Array.data[1].stones": 7, "price": None}
+        answer: dict[str, Any] = {"result": {"status": "Partial", "errors": [{"field": "price", "error": "no"}]}}
+
+        for args, method in (
+            ({"path": path}, "read_scriptable_object"),
+            ({"path": path, "properties": properties}, "update_scriptable_object"),
+        ):
+            with (
+                self.subTest(method=method),
+                patch("nexus_bridge._transport.call_unity", return_value=answer) as mock_call_unity,
+            ):
+                action = method.split("_")[0]
+                self.assertEqual(answer, routing.route_tool("asset_manager", {"action": action, **args}))
+                mock_call_unity.assert_called_once_with(method, args)
+
+    def test_asset_read_keeps_a_field_named_content_out_of_the_top_level(self) -> None:
+        error: dict[str, Any] = {"error": {"code": -32000, "message": "ScriptableObject not found"}}
+        fields = {"status": "Success", "content": "Hello"}
+        cases: list[tuple[dict[str, Any], dict[str, Any]]] = [
+            (
+                {"result": {**fields, "fields_with_reserved_names": {"type": "Sword"}}},
+                {
+                    "result": {
+                        "status": "Success",
+                        "fields_with_reserved_names": {"type": "Sword", "content": "Hello"},
+                    }
+                },
+            ),
+            ({"result": fields}, {"result": {"status": "Success", "fields_with_reserved_names": {"content": "Hello"}}}),
+            (error, error),
+        ]
+        for answer, expected in cases:
+            with self.subTest(answer=answer), patch("nexus_bridge._transport.call_unity", return_value=answer):
+                response = routing.route_tool("asset_manager", {"action": "read", "path": "Assets/A.asset"})
+                self.assertEqual(expected, response)
+
 
 if __name__ == "__main__":
     unittest.main()

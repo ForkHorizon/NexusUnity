@@ -272,9 +272,24 @@ def _path_call(method: str) -> ActionHandler:
     return lambda args: _transport.call_unity(method, {"path": args.get("path")})
 
 
+def _read_asset(args: JsonObject) -> JsonRpcResponse:
+    """Read a data asset. A top-level ``content`` would pass for a finished MCP answer, so it moves aside."""
+    response = _transport.call_unity("read_scriptable_object", {"path": args.get("path")})
+    result = response.get("result") if isinstance(response, dict) else None
+    if not isinstance(result, dict) or "content" not in result:
+        return response
+    fields = dict(result)
+    moved = {**fields.pop("fields_with_reserved_names", {}), "content": fields.pop("content")}
+    return {**response, "result": {**fields, "fields_with_reserved_names": moved}}
+
+
 _ASSET_ACTIONS: dict[str, ActionHandler] = {
     "search": lambda args: _transport.call_unity("list_assets", {"filter": args.get("filter")}),
     "explore": _path_call("explore_asset"),
+    "read": _read_asset,
+    "update": lambda args: _transport.call_unity(
+        "update_scriptable_object", {"path": args.get("path"), "properties": args.get("properties")}
+    ),
     "create_material": lambda args: _transport.call_unity(
         "create_material",
         _compact(

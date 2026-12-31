@@ -186,9 +186,29 @@ ASSET_MANAGER_TOOL: JsonObject = {
                 "required": ["action"],
             },
             {
-                "description": "Explore metadata and sub-assets at a given asset path",
+                "description": (
+                    "Explore metadata and sub-assets at a given asset path. The id of a GameObject inside a prefab "
+                    "works with unity_component_manager update_properties"
+                ),
                 "properties": {"action": {"const": "explore"}, "path": {"type": "string"}},
                 "required": ["action", "path"],
+            },
+            {
+                "description": "Read all fields of a ScriptableObject asset",
+                "properties": {"action": {"const": "read"}, "path": {"type": "string"}},
+                "required": ["action", "path"],
+            },
+            {
+                "description": (
+                    "Set fields of a ScriptableObject asset and save it. A name can be a path: "
+                    "levels.Array.data[1].stones"
+                ),
+                "properties": {
+                    "action": {"const": "update"},
+                    "path": {"type": "string"},
+                    "properties": {"type": "object"},
+                },
+                "required": ["action", "path", "properties"],
             },
             {
                 "description": "Create a new material asset",

@@ -10,12 +10,14 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_editor_controller` has the action `look`: a picture of the Game view, or of one object in it (`instance_id` takes an id or a scene path), as an MCP image. It works in Edit Mode and Play Mode while another app is in front. If only an old picture is possible, it returns an error instead. With an older package the bridge cannot recognise an old picture: update both.
 - `nexus.capture_game_view` returns `is_playing`, and `may_be_stale: true` when the picture may show an old state.
 - `unity_playerprefs_manager` writes up to 50 values in one call (`set` with `values`) and deletes up to 50 keys in one call (`delete` with `keys`). Each value keeps its type; the answer names the stored type and any key that failed.
+- `unity_asset_manager` has the actions `read` and `update` for `ScriptableObject` assets by path. `update` sets many fields in one call, also nested ones such as `levels.Array.data[1].stones`.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
 - `update_component`, `update_scriptable_object` and `create_hierarchy`: a value that cannot be written is now an entry in `errors` that says what the field needs. Before, it was skipped and counted as updated. This covers types without a converter (quaternion, `Vector2Int`, `LayerMask`, animation curves and others), colours as objects, unknown enum names, enum numbers outside the list, wrong or unknown keys in vectors, `Rect`, `Bounds` and nested objects, and a single value for an array. Two values that were stored before are refused too: JSON `true` for an enum with a member named `True` (send the text `"True"`), and a list of `null` for a `[SerializeReference]` list.
 - `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
+- `update_scriptable_object` and `patch_scriptable_object` answer `Partial` instead of `Partial Success`, and `Failed` when nothing was updated; then nothing is saved. The answer has the asset `path`. An asset is refused if an importer makes it from a source file, or if its file is missing or write-protected.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
@@ -37,6 +39,8 @@ All notable public changes to Nexus Unity are documented here.
 - Game view pictures taken in Edit Mode while another app was in front showed the state before the last change. If the scene has one screen camera, the main camera, it is now rendered once before the picture is read (about 0.7 s).
 - `set_player_pref` with `"value": null` no longer stores an empty text over the saved value. A missing or null `key` or `value` in `get_player_pref` and `set_player_pref` is now a clear error, and nothing is written (#101).
 - `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
+- `update_scriptable_object` saves only the asset it changed, no longer every changed asset of the project. It writes the file also when the value is the same, so a renamed field reaches the file. An edit that was made to the file outside Unity is loaded first instead of overwritten.
+- `read_scriptable_object` lists a field that cannot be read in `errors` and answers `Partial` (#96). A field named `type`, `name` or `status` is no longer lost.
 
 ## [1.7.0] - 2026-12-30
 

@@ -81,5 +81,15 @@ class HierarchyManagerSchemaTests(unittest.TestCase):
         )
 
 
+class AssetManagerSchemaTests(unittest.TestCase):
+    def test_asset_read_and_update_have_their_own_variants(self) -> None:
+        variants = _get_tool("unity_asset_manager")["inputSchema"]["oneOf"]
+        by_action = {variant["properties"]["action"]["const"]: variant for variant in variants}
+
+        self.assertCountEqual(["action", "path"], by_action["read"]["required"])
+        self.assertCountEqual(["action", "path", "properties"], by_action["update"]["required"])
+        self.assertEqual({"type": "object"}, by_action["update"]["properties"]["properties"])
+
+
 if __name__ == "__main__":
     unittest.main()
