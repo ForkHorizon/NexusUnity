@@ -1,6 +1,10 @@
 // EditMode tests for the Editor readiness predicate and its epochs.
+using System;
+using System.IO;
+using System.Reflection;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEditor;
 
 namespace UnityMCP.Editor.Tests
 {
@@ -312,5 +316,40 @@ namespace UnityMCP.Editor.Tests
             Assert.AreEqual(idle["epoch"]["compile"].Value<int>(), wait["epoch"]["compile"].Value<int>());
             Assert.AreEqual(idle["epoch"]["reload"].Value<int>(), wait["epoch"]["reload"].Value<int>());
         }
+
+        [Test]
+        public void QueuedRefresh_RunsOnUpdateNotDelayCall()
+        {
+            int calls = 0;
+            RunLastUpdateEntry(() => calls++, entry => entry.DynamicInvoke(), () => calls);
+            Assert.AreEqual(1, calls);
+
+            RunLastUpdateEntry(() => throw new InvalidOperationException("probe"),
+                entry => Assert.Throws<TargetInvocationException>(() => entry.DynamicInvoke()), () => 0);
+
+            // A test cannot run the static constructor again, so the two callers are checked in the source.
+            string source = File.ReadAllText(Path.Combine(TestPaths.PackageRoot, "Editor/MCPServerMethods.Hierarchy.cs"));
+            string[] parts = source.Split(new[] { "RunOnNextUpdate(TriggerSafeAssetRefresh)" }, StringSplitOptions.None);
+            Assert.AreEqual(2, parts.Length - 1, "After a reload and after a refresh, a queued refresh runs on update.");
+            StringAssert.DoesNotContain("delayCall +=", source);
+        }
+
+        // Queues the action, checks where it was registered, and runs its entry before any other handler can be added.
+        static void RunLastUpdateEntry(Action action, Action<Delegate> run, Func<int> callsSoFar)
+        {
+            int updates = Entries(EditorApplication.update).Length;
+            int delayed = Entries(EditorApplication.delayCall).Length;
+            MCPServerMethods.RunOnNextUpdate(action);
+
+            Delegate[] entries = Entries(EditorApplication.update);
+            Assert.AreEqual(updates + 1, entries.Length);
+            Assert.AreEqual(delayed, Entries(EditorApplication.delayCall).Length);
+            Assert.AreEqual(0, callsSoFar(), "The action must wait for the tick.");
+
+            run(entries[entries.Length - 1]);
+            Assert.AreEqual(updates, Entries(EditorApplication.update).Length, "The handler must remove itself.");
+        }
+
+        static Delegate[] Entries(Delegate list) => list?.GetInvocationList() ?? Array.Empty<Delegate>();
     }
 }

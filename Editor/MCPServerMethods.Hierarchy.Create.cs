@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -14,11 +15,14 @@ namespace UnityMCP.Editor
             var tree = p["tree"];
             if (tree == null) throw new System.Exception("tree required");
 
-            GameObject root = CreateHierarchyRecursive(tree, parent?.transform);
-            return new JObject { ["status"] = "Success", ["data"] = SerializeGameObject(root) };
+            var errors = new JArray();
+            GameObject root = CreateHierarchyRecursive(tree, parent?.transform, errors);
+            var answer = new JObject { ["status"] = errors.Count == 0 ? "Success" : "Partial", ["data"] = SerializeGameObject(root) };
+            if (errors.Count > 0) answer["errors"] = errors;
+            return answer;
         }
 
-        private static GameObject CreateHierarchyRecursive(JToken node, Transform parent)
+        private static GameObject CreateHierarchyRecursive(JToken node, Transform parent, JArray errors)
         {
             string name = node["name"]?.ToString() ?? "New GameObject";
             GameObject go = new GameObject(name);
@@ -26,8 +30,8 @@ namespace UnityMCP.Editor
             if (parent != null) go.transform.SetParent(parent, false);
 
             AddComponentsToHierarchyObject(go, node["components"] as JArray);
-            ApplyPropertiesToHierarchyObject(go, node["properties"] as JObject);
-            AddChildrenToHierarchyObject(go, node["children"] as JArray);
+            ApplyPropertiesToHierarchyObject(go, node["properties"] as JObject, errors);
+            AddChildrenToHierarchyObject(go, node["children"] as JArray, errors);
 
             return go;
         }
@@ -42,7 +46,7 @@ namespace UnityMCP.Editor
             }
         }
 
-        private static void ApplyPropertiesToHierarchyObject(GameObject go, JObject properties)
+        private static void ApplyPropertiesToHierarchyObject(GameObject go, JObject properties, JArray errors)
         {
             if (properties == null) return;
 
@@ -59,13 +63,7 @@ namespace UnityMCP.Editor
                     var data = compPair.Value as JObject;
                     if (data == null) continue;
 
-                    SerializedObject so = new SerializedObject(comp);
-                    foreach (var propPair in data)
-                    {
-                        SerializedProperty sp = so.FindProperty(propPair.Key);
-                        if (sp != null) ApplyValueToProperty(sp, propPair.Value);
-                    }
-                    so.ApplyModifiedProperties();
+                    ApplyPropertiesToNewComponent(comp, compPair.Key, data, errors);
                 }
             }
             finally
@@ -74,7 +72,25 @@ namespace UnityMCP.Editor
             }
         }
 
-        private static Component FindMatchingComponent(System.Collections.Generic.List<Component> components, string targetName)
+        /// <summary>Writes the values of one component. A value that cannot be written becomes an entry in <paramref name="errors"/>.</summary>
+        private static void ApplyPropertiesToNewComponent(Component comp, string sentName, JObject data, JArray errors)
+        {
+            var so = new SerializedObject(comp);
+            var written = new List<KeyValuePair<string, JToken>>();
+            foreach (var propPair in data)
+            {
+                SerializedProperty sp = so.FindProperty(propPair.Key);
+                if (sp == null) continue;
+                try { ApplyValueOrRestore(so, sp, propPair.Value, written); }
+                catch (Exception e)
+                {
+                    errors.Add(new JObject { ["object"] = comp.gameObject.name, ["component"] = sentName, ["field"] = propPair.Key, ["error"] = e.Message });
+                }
+            }
+            so.ApplyModifiedProperties();
+        }
+
+        private static Component FindMatchingComponent(List<Component> components, string targetName)
         {
             foreach (var c in components)
             {
@@ -89,12 +105,12 @@ namespace UnityMCP.Editor
             return null;
         }
 
-        private static void AddChildrenToHierarchyObject(GameObject go, JArray children)
+        private static void AddChildrenToHierarchyObject(GameObject go, JArray children, JArray errors)
         {
             if (children == null) return;
             foreach (var childNode in children)
             {
-                CreateHierarchyRecursive(childNode, go.transform);
+                CreateHierarchyRecursive(childNode, go.transform, errors);
             }
         }
     }
