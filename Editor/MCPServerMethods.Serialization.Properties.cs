@@ -79,15 +79,22 @@ namespace UnityMCP.Editor
             walk.Shown[id] = prop.propertyPath;
             walk.Depth++;
             SerializedProperty child = prop.Copy();
-            // Not until GetEndProperty(): inside a circle a child can be the same data as the end property.
+            SerializedProperty end = prop.GetEndProperty();
             bool enter = true;
-            while (child.Next(enter) && child.depth > prop.depth)
+            while (child.Next(enter) && !IsEnd(child, prop, end))
             {
                 enter = false;
                 result[child.name] = SerializeProperty(child, detailed, walk);
             }
             walk.Depth--;
             return result;
+        }
+
+        // EqualContents compares the data, not the path: in a circle a child of prop can be the same data as the end.
+        private static bool IsEnd(SerializedProperty child, SerializedProperty prop, SerializedProperty end)
+        {
+            return SerializedProperty.EqualContents(child, end)
+                && !child.propertyPath.StartsWith(prop.propertyPath + ".", System.StringComparison.Ordinal);
         }
 
         private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
@@ -107,8 +114,9 @@ namespace UnityMCP.Editor
             {
                 JObject dict = new JObject();
                 SerializedProperty childProp = prop.Copy();
+                SerializedProperty endProp = childProp.GetEndProperty();
                 bool enter = true;
-                while (childProp.Next(enter) && childProp.depth > prop.depth)
+                while (childProp.Next(enter) && !IsEnd(childProp, prop, endProp))
                 {
                     enter = false;
                     dict[childProp.name] = SerializeProperty(childProp, detailed, walk);

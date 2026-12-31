@@ -1,11 +1,13 @@
 // Tests how serialized fields are read when [SerializeReference] objects repeat, form a circle or nest deeply.
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Events;
 
 namespace UnityMCP.Editor.Tests
 {
@@ -259,6 +261,75 @@ namespace UnityMCP.Editor.Tests
             Assert.AreEqual(7, (int?)inner["weight"], inner.ToString(Formatting.None));
         }
 
+        [Test]
+        public void OrdinaryObjects_AreAnsweredAsBefore([Values(false, true)] bool detailed)
+        {
+            // The driver has a hidden field behind a struct; it is there only with the Input System package.
+            var driver = System.Type.GetType("UnityEngine.InputSystem.XR.TrackedPoseDriver, Unity.InputSystem");
+            var types = new[] { typeof(RectTransform), typeof(Camera), typeof(Light), typeof(LineRenderer), typeof(SpriteRenderer),
+                typeof(ReflectionProbe), typeof(LODGroup), driver };
+            var go = new GameObject("NexusOrdinaryProbe");
+            var ordinary = ScriptableObject.CreateInstance<OrdinaryHolder>();
+            try
+            {
+                ordinary.shown = new Tail { node = Chain(3)[0], weight = 1 };
+                ordinary.hidden = new Tail { node = Chain(2)[0], weight = 2 };
+                AssertAnsweredAsBefore(ordinary, detailed);
+                foreach (System.Type type in types.Where(x => x != null))
+                    AssertAnsweredAsBefore(go.AddComponent(type), detailed);
+                AssertAnsweredAsBefore(go, detailed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Object.DestroyImmediate(ordinary);
+            }
+        }
+
+        private static void AssertAnsweredAsBefore(Object target, bool detailed)
+        {
+            var request = JObject.FromObject(new { jsonrpc = "2.0", method = "inspect_object", id = 1 });
+            request["params"] = JObject.FromObject(new { instance_id = target.GetRawId(), detailed });
+            JToken result = JObject.Parse(MCPServerMethods.ProcessJsonRpc(request.ToString(Formatting.None)))["result"];
+            using (var so = new SerializedObject(target))
+            {
+                SerializedProperty prop = so.GetIterator();
+                for (bool more = prop.Next(true); more; more = prop.Next(false))
+                {
+                    JToken expected = JToken.Parse(OldAnswer(prop, detailed).ToString(Formatting.None));
+                    Assert.IsTrue(JToken.DeepEquals(expected, result[prop.name]),
+                        target.GetType().Name + "." + prop.propertyPath + "\nbefore: " + expected + "\nnow: " + result[prop.name]);
+                }
+            }
+        }
+
+        // The loop as it was before circles were cut; it must not be used on a circle.
+        private static JToken OldAnswer(SerializedProperty prop, bool detailed)
+        {
+            bool managed = prop.propertyType == SerializedPropertyType.ManagedReference && prop.managedReferenceValue != null;
+            JToken value;
+            if (!managed && prop.propertyType != SerializedPropertyType.Generic)
+            {
+                var leaf = typeof(MCPServerMethods).GetMethod("SerializeProperty", BindingFlags.NonPublic | BindingFlags.Static);
+                return (JToken)leaf.Invoke(null, new object[] { prop, detailed, null }) ?? JValue.CreateNull();
+            }
+            if (prop.isArray)
+            {
+                value = new JArray(Enumerable.Range(0, prop.arraySize).Select(i => OldAnswer(prop.GetArrayElementAtIndex(i), detailed)));
+            }
+            else
+            {
+                value = managed ? new JObject { ["_type"] = prop.managedReferenceFullTypename } : new JObject();
+                SerializedProperty child = prop.Copy(), end = prop.GetEndProperty();
+                for (bool more = child.Next(true); more && !SerializedProperty.EqualContents(child, end); more = child.Next(false))
+                    value[child.name] = OldAnswer(child, detailed);
+            }
+            return !detailed ? value : JObject.FromObject(new
+            {
+                value, prop.type, propertyType = prop.propertyType.ToString(), prop.displayName, prop.tooltip
+            });
+        }
+
         private static JToken ReadFields(string method, SerializePropertyNode first, params string[] fields)
         {
             var go = new GameObject("NexusFieldsProbe");
@@ -291,6 +362,15 @@ namespace UnityMCP.Editor.Tests
         {
             [SerializeReference] public SerializePropertyNode node;
             public int weight;
+        }
+
+        private sealed class OrdinaryHolder : ScriptableObject
+        {
+            public Tail shown;
+            [HideInInspector] public Tail hidden;
+            public UnityEvent happened = new UnityEvent();
+            public AnimationCurve curve = AnimationCurve.Linear(0, 0, 1, 1);
+            public List<Tail> tails = new List<Tail> { new Tail { weight = 3 } };
         }
     }
 
