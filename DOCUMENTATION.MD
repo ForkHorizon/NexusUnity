@@ -141,6 +141,7 @@ Version 1.6.2 preserves backward compatibility while correcting public contracts
 - `set_transform` accepts `position`, `rotation` / `eulerAngles`, and `scale` / `localScale`.
 - `get_game_object` includes transform state and a compact component list for cheap write verification; use `inspect_component` for full component properties.
 - Script writes require `confirm: true`, then readiness probes remain busy while the scheduled asset refresh is pending so agents do not race Unity domain reload. A write during an in-flight compile stays busy until a later compile reloads. That refresh, and the one of `refresh_assets`, runs on the next editor update without bringing Unity to the front.
+- A refresh compares the files of the open scenes with a hash taken when they were opened or saved. Changed scenes without unsaved changes are reloaded, so their object ids are new; others are reported in `scenes` and left alone. This uses two internal methods of `EditorSceneManager`; without them only a single open scene without unsaved changes is reloaded, and other cases are refused.
 - Play Mode transitions keep readiness probes busy until Unity finishes entering or exiting Play Mode.
 - `create_material` accepts an optional explicit `path` plus `base_color` / `color` and `emission_color`, so automation can isolate generated materials in a known project folder and make them visibly distinct.
 - `write_file` and `write_files_batch` create missing parent directories after path validation; `.cs` writes require `confirm: true`.

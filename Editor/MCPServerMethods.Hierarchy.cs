@@ -268,13 +268,15 @@ namespace UnityMCP.Editor
                 return;
             }
 
-            bool save = _saveAfterRefresh;
-            _saveAfterRefresh = false;
             // Only a compile that starts after this refresh counts. One seen before it may have failed, so that no
             // reload comes and the latch never opens, or its reload may still come and would open it too early.
             EditorReadiness.ArmScriptWrite();
-            EditorReadiness.NotifyRefreshInvoked();
-            AssetDatabase.Refresh();
+            JArray scenes = OpenSceneFiles.Refresh(IsInPlayMode(), EditorReadiness.NotifyRefreshInvoked);
+            // Nothing was refreshed, so the latch stays armed and a wanted save stays wanted.
+            if (OpenSceneFiles.IsRefused(scenes)) return;
+
+            bool save = _saveAfterRefresh;
+            _saveAfterRefresh = false;
             if (save) AssetDatabase.SaveAssets();
             if (!EditorReadiness.ScriptRefreshQueued) return;
             _refreshWaits = true;
