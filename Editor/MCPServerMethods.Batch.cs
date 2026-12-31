@@ -109,6 +109,7 @@ namespace UnityMCP.Editor
             private readonly bool _stops;
             private readonly JArray _results = new JArray();
             private readonly List<int> _failed = new List<int>();
+            private readonly List<string> _madeByFailed = new List<string>();
 
             internal BatchReport(int total, bool stops)
             {
@@ -124,14 +125,20 @@ namespace UnityMCP.Editor
 
             internal void Add(JToken entry, bool failed)
             {
-                if (failed) _failed.Add(_results.Count);
+                if (failed)
+                {
+                    // create_hierarchy keeps its object when a value could not be written, and says its id.
+                    JToken id = ((entry as JObject)?["data"] as JObject)?["instance_id"];
+                    if (id != null) _madeByFailed.Add($"operation {_results.Count} (instance_id {id})");
+                    _failed.Add(_results.Count);
+                }
                 _results.Add(entry);
             }
 
             internal JObject Finished()
             {
                 if (!HasFailure) return Answer("Success", null);
-                return Answer("Partial", Outcome(NexusCommandCodes.Partial, "partial", false, _stops ? StoppedText() : FailuresText()));
+                return Answer("Partial", Outcome(NexusCommandCodes.Partial, "partial", false, (_stops ? StoppedText() : FailuresText()) + ExistingObjectsText()));
             }
 
             internal JObject OutOfTime(int budgetMs)
@@ -140,7 +147,8 @@ namespace UnityMCP.Editor
                 string failures = HasFailure ? $" Failed: {FailedList}, see results." : "";
                 return Answer("Partial", Outcome(NexusCommandCodes.Timeout, "partial", false,
                     $"The time for one batch ({seconds} s) was used up. Not run: {Range(_results.Count, _total - 1)}. "
-                    + $"The operations before them were run and are kept.{failures} Send the operations that were not run as a new batch."));
+                    + $"The operations before them were run and are kept.{failures} Send the operations that were not run as a new batch."
+                    + ExistingObjectsText()));
             }
 
             internal JObject TooLateToStart() =>
@@ -161,6 +169,15 @@ namespace UnityMCP.Editor
                 string others = _results.Count > _failed.Count ? " The others were applied and kept." : "";
                 return $"{_failed.Count} of {_total} operations failed: {FailedList}, see results; a failed one may have been applied in part."
                     + $"{others} Correct the failed ones and send only them again.";
+            }
+
+            /// <summary>Without it the caller would send a create again that already made its object, and get a second one.</summary>
+            private string ExistingObjectsText()
+            {
+                if (_madeByFailed.Count == 0) return "";
+                string next = _stops && Skipped > 0 ? $", then send only {Range(_results.Count, _total - 1)}" : "";
+                return $" But these objects already exist: {string.Join(", ", _madeByFailed)}. "
+                    + $"Do not create them again; repair each by its instance_id{next}.";
             }
 
             private static string Range(int first, int last) => first == last ? $"operation {first}" : $"operations {first}-{last}";

@@ -256,6 +256,13 @@ class BatchAnswerTests(unittest.TestCase):
             row = self._rows([operation], _summary([entry]))["results"][0]
             self.assertEqual({"index": 0, "ok": True, "result": expected}, row)
 
+    def test_read_that_the_route_cannot_use_keeps_the_entry(self) -> None:
+        operation = {**ADD, "action": "read_fields", "fields": ["a"]}
+        for entry in ("a text", ["a", 1]):
+            with self.subTest(entry=entry):
+                row = self._rows([operation], _summary([entry]))["results"][0]
+                self.assertEqual({"index": 0, "ok": True, "result": entry}, row)
+
     def test_rows_of_writes_keep_our_keys(self) -> None:
         cases = [
             (True, {"index": 9, "ok": False, "error": "e", "result": 1, "name": "A", "errors": []}, {"name": "A"}),

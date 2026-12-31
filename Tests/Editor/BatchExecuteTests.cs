@@ -250,6 +250,72 @@ namespace UnityMCP.Editor.Tests
             AssertCounts(Batch(null, Create("A")), "Success", 1, 0, 0);
         }
 
+        [Test]
+        public void TimeBudget_LastOperationMayEndAfterIt()
+        {
+            Methods()[ProbeMethod] = _ =>
+            {
+                Thread.Sleep(150);
+                return "ok";
+            };
+            MCPServerMethods.BatchMinimumMs = 0;
+            MCPServerMethods.BatchReserveMs = MCPServerMethods.MainThreadWaitMs - 100;
+
+            AssertCounts(Batch("stop", Request(ProbeMethod, null)), "Success", 1, 0, 0);
+        }
+
+        [Test]
+        public void FailedCreate_IsNamedWithTheIdOfItsObject()
+        {
+            JObject result = Batch("stop", Create("A"), CreateDimLamp("Lamp"), Create("B"));
+
+            AssertCounts(result, "Partial", 1, 1, 1);
+            Assert.IsTrue(Exists("Lamp"), "The object is made although a value could not be written.");
+            StringAssert.EndsWith("Correct operation 1, then send only operations 1-2 again." + ExistingObjects(result, 1)
+                + ", then send only operation 2.", (string)result["message"]);
+
+            result = Batch("stop", CreateDimLamp("Lamp"));
+            StringAssert.EndsWith("send only operation 0 again." + ExistingObjects(result, 0) + ".", (string)result["message"]);
+
+            result = Batch("continue", CreateDimLamp("C"), Deactivate(NoSuchId), CreateDimLamp("D"), Create("E"));
+            AssertCounts(result, "Partial", 1, 3, 0);
+            StringAssert.EndsWith("send only them again." + ExistingObjects(result, 0, 2) + ".", (string)result["message"]);
+        }
+
+        [Test]
+        public void FailureWithoutAnObject_SaysNothingAboutObjects()
+        {
+            foreach (string onError in new[] { "stop", "continue" })
+                StringAssert.DoesNotContain("already exist", (string)Batch(onError, Create("A"), Deactivate(NoSuchId), Create("B"))["message"]);
+        }
+
+        [Test]
+        public void TimeBudget_NamesTheObjectOfAFailedCreate()
+        {
+            Methods()[ProbeMethod] = _ =>
+            {
+                Thread.Sleep(150);
+                return new JObject { ["status"] = "Partial", ["data"] = new JObject { ["instance_id"] = -7 } };
+            };
+            MCPServerMethods.BatchMinimumMs = 0;
+            MCPServerMethods.BatchReserveMs = MCPServerMethods.MainThreadWaitMs - 100;
+
+            JObject result = Batch("continue", Request(ProbeMethod, null), Create("A"));
+
+            Assert.AreEqual("timeout", (string)result["code"]);
+            StringAssert.EndsWith("as a new batch." + ExistingObjects(result, 0) + ".", (string)result["message"]);
+        }
+
+        private JObject CreateDimLamp(string name) => Request("create_hierarchy", new JObject
+        {
+            ["tree"] = JObject.Parse("{\"name\":\"" + _prefix + name + "\",\"components\":[\"Light\"],\"properties\":{\"Light\":{\"m_Intensity\":\"dim\"}}}")
+        });
+
+        private static string ExistingObjects(JObject result, params int[] indexes) =>
+            " But these objects already exist: "
+            + string.Join(", ", indexes.Select(index => $"operation {index} (instance_id {result["results"][index]["data"]["instance_id"]})"))
+            + ". Do not create them again; repair each by its instance_id";
+
         private JObject Create(string name) => Request("create_game_object", new JObject { ["name"] = _prefix + name });
 
         private bool Exists(string name) => GameObject.Find(_prefix + name) != null;
