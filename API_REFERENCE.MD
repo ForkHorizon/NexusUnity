@@ -264,6 +264,8 @@ Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
 ### `unity_playerprefs_manager`
 Actions: `get`, `set`, `delete`, `list`.
 
+`set` takes `key` and `value`, or `values` with 1 to 50 entries: `{"Level": 5, "Volume": 0.5, "Name": "Ann"}`. With `values`, whole numbers are stored as int, decimal numbers as float, text as string; the answer lists the stored type of each key under `written`. With `key` and `value`, everything is stored as text unless `type` is given. If the game reads a float and the value is whole, pass `type: "float"`, which is then valid for all entries. `delete` takes `key`, or `keys` with 1 to 50 names; `all` is not allowed there. A bad entry is reported before anything is written. If single keys fail in Unity, `status` is `Partial` or `Failed`, and `failed` names them. A missing `key` or `value`, or `null`, is an error, also in the raw methods.
+
 Deleting every PlayerPrefs entry requires `action: "delete"`, `key: "all"`, and `confirm: true`; this operation is not undoable.
 
 ### `unity_write_and_compile`

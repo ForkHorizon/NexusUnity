@@ -7,6 +7,7 @@ All notable public changes to Nexus Unity are documented here.
 ### Added
 - `unity_component_manager` has the action `read_fields`: only the named serialized fields of one component. `unity_hierarchy_manager` has the action `get`: one GameObject with its transform, components and direct children. Both replace a scene dump when the object is known. They work with older packages too.
 - `find_objects` (`unity_search_manager`, `strategy: "regex"`) returns `total` and `truncated`. It still returns at most 50 rows, but no longer hides that there are more. The tool schema and `API_REFERENCE.MD` now say that `query` is a regular expression on names and `type` a component type (#195).
+- `unity_playerprefs_manager` writes up to 50 values in one call (`set` with `values`) and deletes up to 50 keys in one call (`delete` with `keys`). Each value keeps its type; the answer names the stored type and any key that failed.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
@@ -20,6 +21,8 @@ All notable public changes to Nexus Unity are documented here.
 - A text that looks like a date, such as `2026-12-24T15:02:11Z`, reaches every method as it was sent. Before, the server turned it into a date: PlayerPrefs and text fields stored another text with `Success`, searches found nothing, and a JSON-RPC `id` of this form came back changed. Auto Setup no longer rewrites such texts of other servers in a client config.
 - `unity_editor_controller` `read_logs` no longer drops `filter`. `error`, `exception`, `warning` and `log` select this type, any other text selects entries that contain it. Before, the filter was ignored and all entries came back. An empty result now has a `hint` (#197).
 - `set_active` on a prefab instance is no longer lost when the scene is saved in the same batch while the prefab asset has unsaved changes.
+- `set_player_pref` with `"value": null` no longer stores an empty text over the saved value. A missing or null `key` or `value` in `get_player_pref` and `set_player_pref` is now a clear error, and nothing is written (#101).
+- `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
 
 ## [1.7.0] - 2026-12-30
 

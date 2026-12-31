@@ -33,6 +33,18 @@ PLAYERPREFS_MANAGER_TOOL: JsonObject = {
             },
             {
                 "description": (
+                    'Write 1 to 50 values in one call, e.g. {"Level": 5, "Volume": 0.5}. 5 becomes int, 0.5 float; '
+                    "type sets one type for all (float for 1.0)"
+                ),
+                "properties": {
+                    "action": {"const": "set"},
+                    "values": {"type": "object"},
+                    "type": {"type": "string", "enum": ["string", "int", "float"]},
+                },
+                "required": ["action", "values"],
+            },
+            {
+                "description": (
                     "Delete a PlayerPref entry by key; use key 'all' with confirm true to clear all PlayerPrefs"
                 ),
                 "properties": {
@@ -41,6 +53,14 @@ PLAYERPREFS_MANAGER_TOOL: JsonObject = {
                     "confirm": {"type": "boolean"},
                 },
                 "required": ["action", "key"],
+            },
+            {
+                "description": "Delete 1 to 50 entries in one call",
+                "properties": {
+                    "action": {"const": "delete"},
+                    "keys": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["action", "keys"],
             },
             {
                 "description": "List all stored PlayerPref keys and their values",
