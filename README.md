@@ -97,7 +97,7 @@ Nexus Unity supports two public surfaces:
 - Raw HTTP JSON-RPC tools: unprefixed Unity method names returned by `list_tools`.
 - MCP bridge tools: consolidated `unity_` manager tools optimized for AI clients, plus static docs through `resources/list` and `resources/read`.
 
-PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and `confirm: true`, and cannot be undone through Unity Undo.
+PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and `confirm: true`, and cannot be undone through Unity Undo. To set or delete up to 50 single keys in one call, use `values` or `keys` of `unity_playerprefs_manager`.
 
 C# script writes are guarded: `attach_script`, `write_file`, `write_files_batch`, and `unity_write_and_compile` require `confirm: true` when they write `.cs` files and trigger Unity compilation.
 
