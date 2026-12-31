@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -61,6 +62,30 @@ namespace UnityMCP.Editor.Tests
             StringAssert.Contains("  number: 5\n", TextOf(first));
             StringAssert.DoesNotContain("number: 77", TextOf(second));
             Assert.IsTrue(EditorUtility.IsDirty(second), "the other asset must keep its unsaved change");
+        }
+
+        [Test]
+        public void Update_DoesNotSaveTheOpenScene()
+        {
+            const string scenePath = Folder + "/Open.unity";
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            try
+            {
+                EditorSceneManager.SaveScene(scene, scenePath);
+                NexusValueProbe probe = SavedProbe(Folder, "BesideScene");
+                string before = File.ReadAllText(scenePath);
+                new GameObject("Unsaved");
+                EditorSceneManager.MarkSceneDirty(scene);
+
+                AssertAnswer(Update(probe, new JObject { ["number"] = 5 }), "Success", 1);
+
+                Assert.IsTrue(scene.isDirty, "the scene must keep its unsaved change");
+                Assert.AreEqual(before, File.ReadAllText(scenePath));
+            }
+            finally
+            {
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            }
         }
 
         [Test]

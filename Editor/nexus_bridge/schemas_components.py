@@ -69,12 +69,16 @@ COMPONENT_MANAGER_TOOL: JsonObject = {
                 "required": ["action", "instance_id", "component_name", "properties"],
             },
             {
-                "description": "Set a single serialized property by name",
+                "description": (
+                    "Set one serialized property of a component (with component_name) or of the object itself, "
+                    "such as m_Layer (without)"
+                ),
                 "properties": {
                     "action": {"const": "set_property"},
                     "instance_id": {"type": "integer"},
+                    "component_name": {"type": "string"},
                     "property_name": {"type": "string"},
-                    "value": {"type": "string"},
+                    "value": {"description": "Any JSON value"},
                 },
                 "required": ["action", "instance_id", "property_name", "value"],
             },

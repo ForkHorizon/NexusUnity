@@ -260,5 +260,48 @@ class WriteErrorTests(unittest.TestCase):
         self.assertEqual({"code": -32000, "message": "disk full"}, response["result"]["errors"][0]["error"])
 
 
+class WaitArgumentTests(unittest.TestCase):
+    def _assert_refused(self, response: dict[str, Any], mock_call_unity: Any) -> None:
+        self.assertEqual(-32602, response["error"]["code"])
+        self.assertIn("must be a number", response["error"]["message"])
+        mock_call_unity.assert_not_called()
+
+    def test_run_tests_wait_rejects_text_numbers_before_the_run_starts(self) -> None:
+        failed = {"error": {"code": -1, "message": "x"}}
+        for args in ({"timeout_seconds": "5"}, {"poll_interval_seconds": "1"}):
+            with (
+                self.subTest(args=args),
+                patch("nexus_bridge._transport.call_unity", return_value=failed) as mock_call_unity,
+            ):
+                self._assert_refused(routing._run_tests_wait(args), mock_call_unity)
+
+    def test_run_tests_wait_null_means_default(self) -> None:
+        submitted = {"result": {"status": "Submitted"}}
+        with (
+            patch("nexus_bridge._transport.call_unity", return_value=submitted),
+            patch("nexus_bridge.routes_editor._poll_test_results", return_value=({"result": {}}, None)) as poll,
+            patch("nexus_bridge.routes_editor.time.time", return_value=10.0),
+        ):
+            routing._run_tests_wait({})
+            routing._run_tests_wait({"timeout_seconds": None, "poll_interval_seconds": None})
+
+        without, with_null = poll.call_args_list
+        self.assertEqual(without, with_null)
+
+    def test_wait_checks_timeout_type_and_null_means_default(self) -> None:
+        for timeout in ("5", True):
+            with self.subTest(timeout=timeout), patch("nexus_bridge._transport.call_unity") as mock_call_unity:
+                args = {"condition": "editor_idle", "timeout_seconds": timeout}
+                self._assert_refused(routing._route_wait(args), mock_call_unity)
+
+        with patch("nexus_bridge.routes_editor._wait_for_compilation") as wait:
+            for args in ({}, {"timeout_seconds": None}, {"timeout_seconds": 0}):
+                routing._route_wait({"condition": "compilation", **args})
+
+        without, with_null, zero = (item.kwargs["timeout"] for item in wait.call_args_list)
+        self.assertEqual(without, with_null)
+        self.assertEqual(0, zero)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -70,7 +70,7 @@ namespace UnityMCP.Editor
         /// Starts the loopback-only Nexus Unity HTTP/WebSocket server and persists restart intent in Unity <see cref="EditorPrefs"/>.
         /// </summary>
         /// <remarks>
-        /// Startup must run from the Unity Editor main thread; background calls are marshaled through <see cref="EditorApplication.delayCall"/>.
+        /// Startup must run from the Unity Editor main thread; background calls are marshaled through <see cref="Enqueue"/>.
         /// The method initializes tool dispatch, resolves or allocates the configured port, records restart intent, may attach to an
         /// existing Nexus Unity instance on the same port, and enables the macOS App Nap bypass before binding the listener.
         /// </remarks>
@@ -78,9 +78,10 @@ namespace UnityMCP.Editor
         {
             if (_mainThreadId != -1 && Thread.CurrentThread.ManagedThreadId != _mainThreadId)
             {
-                EditorApplication.delayCall += Start;
+                Enqueue(Start);
                 return;
             }
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
 
             lock (_startLock)
             {
@@ -96,7 +97,7 @@ namespace UnityMCP.Editor
 
             ResolvePort();
 
-            EditorPrefs.SetBool(StablePrefsKey, true);
+            AutoStartWanted = true;
             NexusEditorLog.Log(NexusLogCategory.Server, $"[MCP] Attempting to start server on port {_port}...", true);
 
             var token = _cts.Token;
@@ -150,7 +151,7 @@ namespace UnityMCP.Editor
                 MCPServer.Enqueue(Stop);
                 return;
             }
-            EditorPrefs.SetBool(StablePrefsKey, false);
+            AutoStartWanted = false;
             #if UNITY_EDITOR_OSX
             AppNapBypass.Disable();
             #endif

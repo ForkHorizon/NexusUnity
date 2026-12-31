@@ -211,12 +211,24 @@ namespace UnityMCP.Editor
 
         private static EditorApplication.CallbackFunction _pendingRefreshCallback;
 
+        // One-shot update callback. A delayCall does not run while Unity is in the background.
+        internal static void RunOnNextUpdate(Action action)
+        {
+            EditorApplication.CallbackFunction handler = null;
+            handler = () =>
+            {
+                EditorApplication.update -= handler;
+                action();
+            };
+            EditorApplication.update += handler;
+        }
+
         static MCPServerMethods()
         {
             AssemblyReloadEvents.beforeAssemblyReload += CleanupPendingRefresh;
             EditorApplication.quitting += CleanupPendingRefresh;
             if (EditorReadiness.ScriptRefreshQueued)
-                EditorApplication.delayCall += TriggerSafeAssetRefresh;
+                RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
 
         private static void CleanupPendingRefresh()
@@ -256,7 +268,7 @@ namespace UnityMCP.Editor
                 EditorReadiness.NotifyRefreshInvoked();
                 AssetDatabase.Refresh();
                 if (EditorReadiness.ScriptRefreshQueued)
-                    EditorApplication.delayCall += TriggerSafeAssetRefresh;
+                    RunOnNextUpdate(TriggerSafeAssetRefresh);
             };
 
             EditorApplication.update += _pendingRefreshCallback;

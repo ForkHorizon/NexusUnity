@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -52,7 +53,7 @@ namespace UnityMCP.Editor
             return result;
         }
 
-        private static int UpdateComponentProperties(SerializedObject so, JObject data, JArray errors)
+        private static int UpdateComponentProperties(SerializedObject so, JObject data, JArray errors, Action<SerializedProperty, JToken> write = null)
         {
             int updatedCount = 0;
             var written = new List<KeyValuePair<string, JToken>>();
@@ -62,7 +63,7 @@ namespace UnityMCP.Editor
                 {
                     SerializedProperty prop = FindPropertyFuzzy(so, propPair.Key);
                     if (prop == null) throw new Exception("Property not found");
-                    ApplyValueOrRestore(so, prop, propPair.Value, written);
+                    ApplyValueOrRestore(so, prop, propPair.Value, written, write);
                     updatedCount++;
                 }
                 catch (Exception e) { errors.Add(new JObject { ["field"] = propPair.Key, ["error"] = e.Message }); }
@@ -112,14 +113,15 @@ namespace UnityMCP.Editor
 
         /// <summary>Writes one value. If that fails, <paramref name="so"/> is again as before this value, and the exception goes on.</summary>
         /// <remarks>Right only while nothing of this call has been applied: <paramref name="written"/> holds the earlier values, which are written again.</remarks>
-        private static void ApplyValueOrRestore(SerializedObject so, SerializedProperty prop, JToken value, List<KeyValuePair<string, JToken>> written)
+        private static void ApplyValueOrRestore(SerializedObject so, SerializedProperty prop, JToken value, List<KeyValuePair<string, JToken>> written, Action<SerializedProperty, JToken> write = null)
         {
+            write ??= ApplyValueToProperty;
             string path = prop.propertyPath;
-            try { ApplyValueToProperty(prop, value); }
+            try { write(prop, value); }
             catch
             {
                 so.Update();
-                foreach (var done in written) ApplyValueToProperty(so.FindProperty(done.Key), done.Value);
+                foreach (var done in written) write(so.FindProperty(done.Key), done.Value);
                 throw;
             }
             written.Add(new KeyValuePair<string, JToken>(path, value));
@@ -367,15 +369,79 @@ namespace UnityMCP.Editor
             else if (value is Vector3 v) prop.vector3Value = v;
         }
 
-        private static void ApplySimpleJTokenValue(SerializedProperty prop, JToken value, string unsupportedMessage)
+        /// <summary>Writes one value for set_property and edit_prefab_asset. A whole number for an enum, mask, array size or character stays the raw number.</summary>
+        private static void ApplySingleEdit(SerializedProperty prop, JToken value)
         {
-            if (value.Type == JTokenType.Boolean) prop.boolValue = value.Value<bool>();
-            else if (value.Type == JTokenType.Float) prop.floatValue = value.Value<float>();
-            else if (value.Type == JTokenType.Integer) prop.intValue = value.Value<int>();
-            else if (value.Type == JTokenType.String) prop.stringValue = value.Value<string>();
-            else if (value.Type == JTokenType.Object && value["x"] != null)
-                prop.vector3Value = new Vector3(value["x"].Value<float>(), value["y"].Value<float>(), value["z"].Value<float>());
-            else throw new Exception(unsupportedMessage);
+            bool raw = prop.propertyType is SerializedPropertyType.Enum or SerializedPropertyType.LayerMask
+                or SerializedPropertyType.RenderingLayerMask or SerializedPropertyType.ArraySize or SerializedPropertyType.Character;
+            try
+            {
+                if (raw && value.Type == JTokenType.Integer) ApplyRawNumber(prop, ToRawNumber(prop, value));
+                else ApplyValueToProperty(prop, value);
+            }
+            catch (Exception) when (LosesReferenceOnSave(prop, value, out _, out _))
+            {
+                // Unity itself refuses a scene object in an asset, and the converter then blames the type. The check below names the reason.
+            }
+            if (LosesReferenceOnSave(prop, value, out SerializedProperty at, out string name))
+                throw CannotWrite(at, $"is saved in a file, but '{name}' is an object of a scene or was never saved. Unity would store null.");
+        }
+
+        private static int ToRawNumber(SerializedProperty prop, JToken value)
+        {
+            try { return (int)value; }
+            catch (OverflowException) { throw CannotWrite(prop, $"needs a whole number from {int.MinValue} to {int.MaxValue}, not {Shorten(value)}."); }
+        }
+
+        private static void ApplyRawNumber(SerializedProperty prop, int number)
+        {
+            bool fits = number >= 0 || prop.propertyType != SerializedPropertyType.ArraySize;
+            if (fits) prop.intValue = number;
+            // Unity cuts a number that is too large for the field, for example for a character.
+            if (!fits || prop.intValue != number) throw CannotWrite(prop, $"cannot hold the number {number}.");
+        }
+
+        /// <summary>True if the edited object lives in a file and <paramref name="value"/> puts in an object that is in no file; <paramref name="at"/> is the field.</summary>
+        /// <remarks>Call it after the write, also after one that failed: an array has its new size by then.</remarks>
+        private static bool LosesReferenceOnSave(SerializedProperty prop, JToken value, out SerializedProperty at, out string name)
+        {
+            at = prop;
+            name = null;
+            if (prop.propertyType == SerializedPropertyType.ObjectReference)
+            {
+                JToken id = value is JObject ? value["instance_id"] : value.Type == JTokenType.Integer ? value : null;
+                UnityEngine.Object held = IdToObject(ExtractIdFromToken(id));
+                if (held == null || !IsOutsideTheFileOf(prop.serializedObject.targetObject, held)) return false;
+                name = held.name;
+                return true;
+            }
+            if (prop.propertyType != SerializedPropertyType.Generic) return false;
+
+            if (prop.isArray && value is JArray items)
+            {
+                for (int i = 0; i < items.Count && i < prop.arraySize; i++)
+                    if (LosesReferenceOnSave(prop.GetArrayElementAtIndex(i), items[i], out at, out name)) return true;
+            }
+            else if (value is JObject fields)
+            {
+                foreach (SerializedProperty child in DirectChildren(prop))
+                    if (fields.TryGetValue(child.name, out JToken sent) && LosesReferenceOnSave(child, sent, out at, out name)) return true;
+            }
+            return false;
+        }
+
+        private static bool IsOutsideTheFileOf(UnityEngine.Object edited, UnityEngine.Object held)
+        {
+            if (EditorUtility.IsPersistent(held)) return false;
+            if (EditorUtility.IsPersistent(edited)) return true;
+            var scene = SceneOf(edited);
+            return scene.IsValid() && EditorSceneManager.IsPreviewScene(scene) && SceneOf(held) != scene;
+        }
+
+        private static UnityEngine.SceneManagement.Scene SceneOf(UnityEngine.Object obj)
+        {
+            GameObject go = obj is Component part ? part.gameObject : obj as GameObject;
+            return go != null ? go.scene : default;
         }
     }
 }

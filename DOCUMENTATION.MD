@@ -21,7 +21,7 @@ Open `Window > Nexus Unity` and click `Start Server`. The default port is `8081`
 The server:
 
 - Binds to loopback use only.
-- Restarts after Unity domain reloads and editor restarts when it was running. `Stop` turns that off until `Start Server` is clicked again.
+- Restarts after Unity domain reloads and editor restarts when it was running. `Stop` turns that off until `Start Server` is clicked again. The restart begins on the first editor update after the reload. Asset import worker processes never start a server.
 - Tracks session id, session generation, last heartbeat, play mode, compile/import state, and last error.
 - Provides `get_server_status`, `ping_main_thread`, `wait_for_asset_import_idle`, `wait_for_editor_idle`, `get_test_results`, `get_tool_usage_stats`, and `reset_tool_usage_stats` for robust automation loops.
 - Serves fast-path health and wait calls from one published readiness snapshot when they run on the listener thread. Waits do not span a domain reload; clients re-poll after reconnect. `epoch.compile` and `epoch.reload` survive the reload.
@@ -117,6 +117,7 @@ MCP bridge:
 - Reduces schema size while preserving access to the supported raw capabilities.
 - Manager tools accept common raw-action aliases where agents naturally try them, for example `unity_scene_manager action=list_scenes` and `unity_hierarchy_manager action=create_gameobject`.
 - Invalid manager actions include the valid action names in the error message.
+- Every request with an id gets an answer. A wrong shape (for example `arguments` as text, or a number sent as text) returns `-32602` and names the argument; `null` for `arguments` or for a timeout counts as not given. An unexpected failure in the bridge returns `-32603`: read the state back before you send the call again.
 - `unity_hierarchy_manager` can create primitives with name, parent, transform, and material path; it can also rename, set transforms, and pass through `create_hierarchy`.
 - For small reads use `unity_hierarchy_manager` `get` (one GameObject and its direct children) and `unity_component_manager` `read_fields` (named fields of one component) instead of a scene dump.
 - Raw `run_tests` returns `Submitted` when Unity accepts the asynchronous request; it does not confirm that execution has begun or completed. `unity_editor_controller` `run_tests_wait` waits in the Python bridge by polling raw `get_test_results` instead of blocking the Unity main thread. Polling rides out short connection drops while tests restart the server, and a timeout reports the last connection error as `last_error`.
@@ -132,6 +133,7 @@ Version 1.6.2 preserves backward compatibility while correcting public contracts
 
 - `unity_write_and_compile` is the supported public MCP macro for write, wait, and compiler-feedback workflows. Any old documentation wording that says `unity_apply_code_change` should be treated as stale.
 - `update_component` should use a `properties` object for new callers; `json_data` remains accepted for existing callers. A value that cannot be written is listed in `errors`, and the field keeps its old value. The same holds for `update_scriptable_object` and for property values in `create_hierarchy`.
+- `set_property` with `component_name` behaves like `update_component` with one property. Without it, it edits the object of `instance_id` itself; on a GameObject the name must be exact, such as `m_Layer`.
 - `unity_scene_manager` aliases such as `create_scene`, `open_scene`, `save_scene`, and `list_scenes` preserve action-specific required parameters.
 - `create_scene` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`.
