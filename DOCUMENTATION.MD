@@ -125,6 +125,7 @@ MCP bridge:
 - `unity_editor_controller` `look` returns the Game view as an MCP image. In Edit Mode with another app in front the server renders the main camera once first; where that is not possible, `look` returns an error instead of an old picture.
 - `unity_editor_controller` `read_logs` takes `filter`: a type (`error`, `exception`, `warning`, `log`) or a text, for example `error CS`.
 - `unity_ui_automation` passes through `deep`, `max_depth`, and `max_elements` for UI hierarchy reads, `class_name`, `max_depth`, and `max_results` for queries, and window rect/snapshot actions for layout checks.
+- `unity_asset_manager` `read` and `update` work on `ScriptableObject` assets by path. `update` saves only that asset. Import settings of textures, models and sounds cannot be changed yet; edit the `.meta` file and refresh.
 
 ## Current Compatibility Decisions
 
@@ -132,6 +133,7 @@ Version 1.6.2 preserves backward compatibility while correcting public contracts
 
 - `unity_write_and_compile` is the supported public MCP macro for write, wait, and compiler-feedback workflows. Any old documentation wording that says `unity_apply_code_change` should be treated as stale.
 - `update_component` should use a `properties` object for new callers; `json_data` remains accepted for existing callers. A value that cannot be written is listed in `errors`, and the field keeps its old value. The same holds for `update_scriptable_object` and for property values in `create_hierarchy`.
+- `set_property` with `component_name` behaves like `update_component` with one property. Without it, it edits the object of `instance_id` itself; on a GameObject the name must be exact, such as `m_Layer`.
 - `unity_scene_manager` aliases such as `create_scene`, `open_scene`, `save_scene`, and `list_scenes` preserve action-specific required parameters.
 - `create_scene` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`.

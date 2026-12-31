@@ -103,7 +103,7 @@ namespace UnityMCP.Editor
                 throw new Exception("path and properties are required");
 
             string path = ValidateAssetPath(p["path"].ToString());
-            JObject data = p["properties"] as JObject;
+            if (!(p["properties"] is JObject data)) throw new Exception("'properties' must be a JSON object. Nothing was changed.");
             string compName = p["component_name"]?.ToString();
 
             var go = PrefabUtility.LoadPrefabContents(path);
@@ -114,9 +114,13 @@ namespace UnityMCP.Editor
                 UnityEngine.Object target = ResolvePrefabEditTarget(go, compName);
                 SerializedObject so = new SerializedObject(target);
                 JArray errors = new JArray();
-                int updatedCount = ApplyPrefabPropertyEdits(so, data, errors);
-                so.ApplyModifiedPropertiesWithoutUndo();
-                PrefabUtility.SaveAsPrefabAsset(go, path);
+                int updatedCount = UpdateComponentProperties(so, data, errors, ApplySingleEdit);
+                if (updatedCount > 0)
+                {
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    PrefabUtility.SaveAsPrefabAsset(go, path, out bool saved);
+                    if (!saved) throw new Exception($"The prefab '{path}' was not saved; the Unity console has the reason. Nothing was changed.");
+                }
                 return CreatePrefabEditResult(errors, updatedCount);
             }
             finally
@@ -133,39 +137,6 @@ namespace UnityMCP.Editor
             return component;
         }
 
-        private static int ApplyPrefabPropertyEdits(SerializedObject serializedObject, JObject data, JArray errors)
-        {
-            int updatedCount = 0;
-            foreach (var propPair in data)
-            {
-                var property = FindPrefabProperty(serializedObject, propPair.Key);
-                if (property == null)
-                {
-                    errors.Add(new JObject { ["field"] = propPair.Key, ["error"] = "Property not found" });
-                    continue;
-                }
-
-                try
-                {
-                    ApplySimpleJTokenValue(property, propPair.Value, "Value type not supported for surgical asset edit yet");
-                    updatedCount++;
-                }
-                catch (Exception e)
-                {
-                    errors.Add(new JObject { ["field"] = propPair.Key, ["error"] = e.Message });
-                }
-            }
-            return updatedCount;
-        }
-
-        private static SerializedProperty FindPrefabProperty(SerializedObject serializedObject, string propertyName)
-        {
-            var property = serializedObject.FindProperty(propertyName);
-            if (property != null || propertyName.StartsWith("m_")) return property;
-            string cleanName = "m_" + char.ToUpper(propertyName[0]) + propertyName.Substring(1);
-            return serializedObject.FindProperty(cleanName);
-        }
-
         private static JObject CreatePrefabEditResult(JArray errors, int updatedCount)
         {
             return new JObject
@@ -173,7 +144,7 @@ namespace UnityMCP.Editor
                 ["status"] = errors.Count == 0 ? "Success" : (updatedCount > 0 ? "Partial" : "Failed"),
                 ["updated_count"] = updatedCount,
                 ["errors"] = errors,
-                ["message"] = "Prefab asset updated directly"
+                ["message"] = updatedCount > 0 ? "Prefab asset updated directly" : "Nothing was changed."
             };
         }
 

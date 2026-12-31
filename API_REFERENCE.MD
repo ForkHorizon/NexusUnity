@@ -231,6 +231,8 @@ Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
+`set_property` takes `property_name`, `value` (any JSON value) and `component_name`. With `component_name` it is the same as `update_properties` with one field. Without it, it edits the object of `instance_id` itself: a field of the GameObject such as `m_Layer`, or a component or asset by its own id. In that form a whole number for an enum is its raw value, and `null` is not accepted.
+
 `read_fields` reads only the named fields of one component: `fields: ["m_Text", "m_Color"]` returns `{status, values: {name: value}}`. Only serialized fields can be read. A short name (`text` for `m_Text`) and a serialized path (`m_LocalPosition.x`) work. `null` means an empty reference or a name that does not exist; `get_schema` lists the names. For a type that cannot be shown, such as `AnimationCurve` or `Gradient`, the value is the name of the type. `unreadable_fields` appears only if Unity could not return a value.
 
 ### `unity_search_manager`
@@ -243,9 +245,11 @@ Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 `references` with `symbol: {kind, type, name}` (or flat `kind`/`type`/`name`) calls `nexus.asset_impact` `find_references`; without it the target mode (`target_id` / `target_guid`) is unchanged. `impact` calls `analyze_change_impact` and needs `change` and `type` (`name` for field and method changes). Both accept `paths` and `max_results`.
 
 ### `unity_asset_manager`
-Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantiate_prefab`, `create_prefab`, `apply_overrides`, `revert_overrides`.
+Actions: `search`, `explore`, `read`, `update`, `create_material`, `import`, `refresh`, `instantiate_prefab`, `create_prefab`, `apply_overrides`, `revert_overrides`.
 
 `create_material` passes through `path`, `base_color` / `color`, and `emission_color`.
+
+`read` returns all fields of a `ScriptableObject` asset. A field that cannot be read is listed in `errors` and the status is `Partial`. A field with the name of an answer key (`status`, `type`, `name`, `content`) is in `fields_with_reserved_names`; the raw method leaves `content` at the top level. `update` takes `path` and `properties`; a name can be a path such as `levels.Array.data[1].stones`. It returns `{status, path, updated_count, errors}` with `Success`, `Partial` or `Failed`, and saves only this asset. The file gets the whole object as Unity holds it, so also unsaved changes and, in Play Mode, values that the running game changed. An asset is refused if an importer makes it from a source file (for example a style sheet), or if its file is missing or write-protected. A `ScriptableObject` stored inside a prefab can be updated like any other. For a GameObject or component inside a prefab, take the `instance_id` of the GameObject from `explore` and use `unity_component_manager` `update_properties`; the prefab file is written with the next project save.
 
 ### `unity_editor_controller`
 Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`, `look`.
