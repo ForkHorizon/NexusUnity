@@ -206,6 +206,18 @@ namespace UnityMCP.Editor.Tests
         }
 
         [Test]
+        public void Update_ValueInMemoryWithoutDirtyMark_IsKept()
+        {
+            NexusValueProbe probe = SavedProbe(Folder, "Running", p => p.number = 1);
+            probe.number = 7; // as a running game does it: no SetDirty
+
+            AssertAnswer(Update(probe, new JObject { ["price"] = 200 }), "Success", 1);
+
+            Assert.AreEqual(7, probe.number);
+            StringAssert.Contains("  number: 7\n", TextOf(probe));
+        }
+
+        [Test]
         public void Update_FileGoneOrReadOnly_IsRefused()
         {
             NexusValueProbe locked = SavedProbe(Folder, "Locked");
