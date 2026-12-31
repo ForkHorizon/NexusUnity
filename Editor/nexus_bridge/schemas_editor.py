@@ -50,8 +50,15 @@ EDITOR_CONTROLLER_TOOL: JsonObject = {
                 "required": ["action", "item_path"],
             },
             {
-                "description": "Read recent Unity console log entries",
-                "properties": {"action": {"const": "read_logs"}, "count": {"type": "integer"}},
+                "description": (
+                    "Read recent Unity console log entries. filter: error, exception, warning or log = that type; "
+                    "any other text = entries that contain it (case-sensitive, no regex)"
+                ),
+                "properties": {
+                    "action": {"const": "read_logs"},
+                    "count": {"type": "integer"},
+                    "filter": {"type": "string"},
+                },
                 "required": ["action"],
             },
             {
@@ -107,6 +114,20 @@ EDITOR_CONTROLLER_TOOL: JsonObject = {
             {
                 "description": "Reset all per-tool invocation statistics counters",
                 "properties": {"action": {"const": "reset_tool_usage_stats"}},
+                "required": ["action"],
+            },
+            {
+                "description": (
+                    "See the game: an image of the Game view, or of one object in it. Use it to check any visual change"
+                ),
+                "properties": {
+                    "action": {"const": "look"},
+                    "instance_id": {
+                        "type": ["integer", "string"],
+                        "description": "Id, or scene path (Canvas/Shop/Buy)",
+                    },
+                    "max_dimension": {"type": "integer", "description": "Long edge, default 768"},
+                },
                 "required": ["action"],
             },
         ],

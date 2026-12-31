@@ -57,6 +57,18 @@ def _error_object(response: JsonRpcResponse | None) -> JsonObject | None:
     return response.get("error")
 
 
+def agent_error(error: Any) -> Any:
+    """The error without its C# stack trace, which only helps people who work on the package."""
+    data = error.get("data") if isinstance(error, dict) else None
+    if not isinstance(data, dict) or "stackTrace" not in data:
+        return error
+    cleaned = {key: value for key, value in error.items() if key != "data"}
+    rest = {key: value for key, value in data.items() if key != "stackTrace"}
+    if rest:
+        cleaned["data"] = rest
+    return cleaned
+
+
 def _transform_params(args: JsonObject, instance_id: int | None = None) -> JsonObject:
     params: JsonObject = {"instance_id": instance_id if instance_id is not None else args.get("instance_id")}
     for key in ["position", "rotation", "scale", "eulerAngles", "localScale"]:

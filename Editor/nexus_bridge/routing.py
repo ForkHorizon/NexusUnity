@@ -20,12 +20,12 @@ from .routes_base import (  # noqa: F401
     _invalid_action,
     _result_object,
     _transform_params,
+    agent_error,
 )
 from .routes_editor import (  # noqa: F401
     _poll_test_results,
     _route_editor_controller,
     _route_list_tools,
-    _route_playerprefs_manager,
     _route_wait,
     _route_write_and_compile,
     _run_tests_wait,
@@ -39,6 +39,7 @@ from .routes_managers import (
     _route_scene_manager,
     _route_search_manager,
 )
+from .routes_playerprefs import _route_playerprefs_manager
 from .routes_ui import _route_ui_automation
 
 _HANDLERS = {

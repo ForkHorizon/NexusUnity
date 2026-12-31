@@ -75,6 +75,7 @@ _routing = importlib.import_module("nexus_bridge.routing")
 STATIC_TOOLS = _schemas.MCP_TOOLS
 STATIC_RESOURCES = _schemas.STATIC_RESOURCES
 route_tool = _routing.route_tool
+agent_error = _routing.agent_error
 
 logger = logging.getLogger("nexus_bridge")
 
@@ -138,6 +139,8 @@ def _parse_cli_args(argv: list[str]) -> tuple[str, dict[str, Any]]:
 def _run_cli_mode() -> None:
     """Direct command execution: `nexus_unity_bridge.py <tool> key=value ...`."""
     method, args = _parse_cli_args(sys.argv[1:])
+    if method == "editor_controller" and args.get("action") == "look" and args.get("delivery") is None:
+        args["delivery"] = "file"  # A terminal cannot show base64, so name a file instead.
     logger.debug("CLI Mode: Calling %s with %s", method, args)
     print(json.dumps(route_tool(method, args), indent=2))
 
@@ -149,16 +152,13 @@ def _handle_tool_call(request: dict, req_id) -> dict:
 
     unity_res = route_tool(name, args)
     if "error" in unity_res:
-        return {"jsonrpc": "2.0", "id": req_id, "error": unity_res["error"]}
+        return {"jsonrpc": "2.0", "id": req_id, "error": agent_error(unity_res["error"])}
 
     result_content = unity_res.get("result", unity_res)
     if isinstance(result_content, dict) and "content" in result_content:
         return {"jsonrpc": "2.0", "id": req_id, "result": result_content}
-    return {
-        "jsonrpc": "2.0",
-        "id": req_id,
-        "result": {"content": [{"type": "text", "text": json.dumps(result_content)}]},
-    }
+    text = json.dumps(result_content, separators=(",", ":"), ensure_ascii=False)
+    return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text}]}}
 
 
 def _rpc_initialize(_request: dict, req_id: Any) -> dict:
