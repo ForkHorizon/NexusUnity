@@ -100,5 +100,79 @@ namespace UnityMCP.Editor.Tests
             Assert.AreEqual("Success", (string)answer["result"]?["status"], answer.ToString());
             Assert.AreEqual(1, (int)answer["result"]["updated_count"]);
         }
+
+        [Test]
+        public void Update_FailedSaveInsidePrefab_KeepsTheNewValue()
+        {
+            LogAssert.ignoreFailingMessages = true; // Unity logs that it could not write the file
+            string path = LockedPrefab();
+            string before = File.ReadAllText(path);
+
+            var error = (string)Update("path", path, 4)["error"]?["message"];
+
+            StringAssert.Contains("Unity did not write the file. The new values are in memory and count as unsaved", error);
+            Assert.AreEqual(before, File.ReadAllText(path));
+            var part = AssetDatabase.LoadAssetAtPath<NexusValueProbe>(path);
+            Assert.AreEqual(4, part.number);
+            Assert.IsTrue(EditorUtility.IsDirty(part), "the change must still count as unsaved");
+            Assert.AreEqual(AssetDatabase.LoadAssetAtPath<GameObject>(path), part.target);
+            Assert.AreEqual("kept", part.stages[0].title);
+            SetMode("755");
+            AssetDatabase.SaveAssets();
+            Assert.AreEqual(before.Replace("  number: 1234\n", "  number: 4\n"), File.ReadAllText(path));
+        }
+
+        [Test]
+        public void Update_AfterFailedSaveInsidePrefab_WritesTheFile()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string path = LockedPrefab();
+            string before = File.ReadAllText(path);
+            Assert.IsNotNull(Update("path", path, 4)["error"]);
+            SetMode("755");
+            var other = new JObject { ["path"] = path, ["properties"] = new JObject { ["price"] = 9 } };
+
+            AssertSuccess(ScriptableObjectUpdateTests.Send("update_scriptable_object", other));
+
+            string expected = before.Replace("  number: 1234\n", "  number: 4\n").Replace("  price: 0\n", "  price: 9\n");
+            Assert.AreEqual(expected, File.ReadAllText(path));
+        }
+
+        [Test]
+        public void Update_LockThatGoesAwayDuringTheSave_NeverSavesTheOldValue()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string path = LockedPrefab();
+            JObject answer;
+            using (var unlock = System.Diagnostics.Process.Start("/bin/sh", $"-c \"sleep 3; chmod 755 {LockedFolder}\""))
+            {
+                answer = Update("path", path, 4);
+                unlock.WaitForExit();
+            }
+
+            if (answer["error"] == null) StringAssert.Contains("  number: 4\n", File.ReadAllText(path), answer.ToString());
+            Assert.AreEqual(4, AssetDatabase.LoadAssetAtPath<NexusValueProbe>(path).number);
+        }
+
+        /// <summary>A prefab with a probe inside, in a folder where no file can be written until SetMode("755").</summary>
+        private static string LockedPrefab()
+        {
+            if (Application.platform == RuntimePlatform.WindowsEditor) Assert.Ignore("needs a folder that chmod can lock");
+            AssetDatabase.CreateFolder(Folder, "Locked");
+            const string path = LockedFolder + "/Holder.prefab";
+            var root = new GameObject("Holder");
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+            Object.DestroyImmediate(root);
+            NexusValueProbe part = ScriptableObject.CreateInstance<NexusValueProbe>();
+            part.name = "Part";
+            part.number = 1234;
+            part.target = prefab;
+            part.stages = new[] { new NexusValueProbe.Stage { stones = 1, title = "kept" } };
+            AssetDatabase.AddObjectToAsset(part, path);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            SetMode("555");
+            return path;
+        }
     }
 }

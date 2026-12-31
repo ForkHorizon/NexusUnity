@@ -255,13 +255,16 @@ namespace UnityMCP.Editor
             if (string.IsNullOrEmpty(path)) return;
 
             string file = FileUtil.GetPhysicalPath(path);
+            string newState = EditorJsonUtility.ToJson(so); // a failed save of a prefab puts the old values back into the objects inside it
             if (SaveReachesFile(so, file)) return;
             // On a disk with coarse file times (up to 2 s) a good save can look like none. Later it cannot.
             if (!EditorUtility.IsDirty(so))
             {
                 System.Threading.Thread.Sleep(2100);
+                EditorJsonUtility.FromJsonOverwrite(newState, so);
                 if (SaveReachesFile(so, file)) return;
             }
+            EditorJsonUtility.FromJsonOverwrite(newState, so);
             EditorUtility.SetDirty(so);
             throw new Exception("Unity did not write the file. The new values are in memory and count as unsaved, so the next save of the project "
                 + "tries to write them. The Console may say why; after that is solved, call update again.");
