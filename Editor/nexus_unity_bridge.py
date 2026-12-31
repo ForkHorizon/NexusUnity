@@ -245,7 +245,16 @@ def main() -> None:
             sys.stdout.flush()
         except (BrokenPipeError, OSError):
             logger.info("Stdout closed. Shutting down bridge.")
+            # Python flushes sys.stdout again at exit. The unsent answer is still in its buffer, so that
+            # flush would fail too and turn the exit code into 120.
+            sys.stdout = None
             break
+
+    # The same flush at exit hits sys.stderr, which is closed too when the client process is gone.
+    try:
+        sys.stderr.flush()
+    except (AttributeError, OSError, ValueError):
+        sys.stderr = None
 
 
 if __name__ == "__main__":
