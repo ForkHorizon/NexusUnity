@@ -38,6 +38,8 @@ All notable public changes to Nexus Unity are documented here.
 - Game view pictures taken in Edit Mode while another app was in front showed the state before the last change. If the scene has one screen camera, the main camera, it is now rendered once before the picture is read (about 0.7 s).
 - `set_player_pref` with `"value": null` no longer stores an empty text over the saved value. A missing or null `key` or `value` in `get_player_pref` and `set_player_pref` is now a clear error, and nothing is written (#101).
 - `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
+- After a script reload the server is back on the first editor update instead of the 61st. With Unity in the background it was closed for about 10 seconds in a small test project; now it is about 0.2 seconds.
+- `Stop` between a script reload and the automatic start now cancels that start (#108), and Unity's asset import worker processes no longer initialize Nexus or start a server.
 
 ## [1.7.0] - 2026-12-30
 
