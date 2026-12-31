@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import copy
 import importlib
 import io
+import json
 import os
 import subprocess
 import sys
 import unittest
 from typing import Any
 from unittest.mock import patch
+
+from nexus_bridge import routes_base
 
 with patch.object(sys, "argv", ["nexus_unity_bridge.py"]):
     bridge: Any = importlib.import_module("nexus_unity_bridge")
@@ -142,6 +146,85 @@ class BridgeProcessTests(unittest.TestCase):
                 exit_code, _ = self._run_until_client_closes(*closed)
 
                 self.assertEqual(0, exit_code)
+
+
+TOOL_CALL = {"method": "tools/call", "id": 7, "params": {"name": "unity_x", "arguments": {}}}
+
+
+class ToolCallAnswerTests(unittest.TestCase):
+    """What the agent reads after a tool call."""
+
+    def _answer(self, route_result: dict[str, Any]) -> dict[str, Any]:
+        with patch.object(bridge, "route_tool", return_value=route_result):
+            return bridge._handle_rpc_request(TOOL_CALL)
+
+    def test_result_json_is_compact_and_keeps_unicode(self) -> None:
+        cases = [
+            ({"status": "Success", "name": "Кнопка, 1: 2"}, '{"status":"Success","name":"Кнопка, 1: 2"}'),
+            ({}, "{}"),
+            ("a, b: c", '"a, b: c"'),
+            (None, "null"),
+            (True, "true"),
+            (3, "3"),
+            ([1, 2], "[1,2]"),
+        ]
+        for value, text in cases:
+            with self.subTest(text=text):
+                self.assertEqual([{"type": "text", "text": text}], self._answer({"result": value})["result"]["content"])
+
+    def test_error_data_drops_only_the_stack_trace(self) -> None:
+        facts = {"code": "timeout", "outcome": "unknown", "retryable": False}
+        base = {"code": -32000, "message": "Object not found"}
+        traced = {**base, "data": {"stackTrace": "at X"}}
+        cases: list[tuple[Any, Any]] = [
+            (traced, base),
+            ({**base, "data": {"stackTrace": "at X", **facts}}, {**base, "data": facts}),
+            (base, base),
+            *(
+                ({**base, "data": data}, {**base, "data": data})
+                for data in (None, {}, ["stackTrace"], "stackTrace", facts)
+            ),
+            ("stackTrace", "stackTrace"),
+            (None, None),
+        ]
+        for error, expected in cases:
+            with self.subTest(error=error):
+                before = copy.deepcopy(error)
+                self.assertEqual(expected, routes_base.agent_error(error))
+                self.assertEqual(before, error)
+
+        answer = json.dumps(self._answer({"error": traced}))
+        self.assertIn("Object not found", answer)
+        self.assertNotIn("stackTrace", answer)
+
+    def test_stdout_line_stays_ascii(self) -> None:
+        stdout = io.StringIO()
+        with patch.object(bridge, "route_tool", return_value={"result": {"name": "Кнопка"}}):
+            MainLoopTests()._run_main(json.dumps(TOOL_CALL) + "\n", stdout)
+
+        line = stdout.getvalue()
+        self.assertEqual(1, line.count("\n"))
+        self.assertTrue(line.endswith("\n"))
+        self.assertTrue(line.isascii())
+        self.assertTrue(line.startswith('{"jsonrpc": "2.0", "id": 7'))
+        self.assertIn("Кнопка", json.loads(line)["result"]["content"][0]["text"])
+
+    def test_content_blocks_pass_through(self) -> None:
+        result = {"content": [{"type": "image", "data": "AAAA", "mimeType": "image/png"}]}
+
+        self.assertIs(result, self._answer({"result": result})["result"])
+
+    def test_cli_mode_keeps_the_stack_trace(self) -> None:
+        error = {"code": -32000, "message": "Object not found", "data": {"stackTrace": "at X"}}
+        stdout = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["nexus_unity_bridge.py", "x"]),
+            patch.object(sys, "stdout", stdout),
+            patch.object(bridge, "route_tool", return_value={"error": error}),
+        ):
+            bridge._run_cli_mode()
+
+        self.assertEqual({"error": error}, json.loads(stdout.getvalue()))
 
 
 if __name__ == "__main__":

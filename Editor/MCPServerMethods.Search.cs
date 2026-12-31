@@ -50,11 +50,11 @@ namespace UnityMCP.Editor
 
         private static JToken FindByPath(JToken p)
         {
-            if (p == null || p["path"] == null) throw new System.Exception("path required");
-            string path = p["path"].ToString();
-            var go = GameObject.Find(path);
-            if (go == null) throw new System.Exception($"Object at path '{path}' not found");
-            return new JObject { ["status"] = "Success", ["data"] = SerializeGameObject(go) };
+            GameObject go = ResolveScenePath(p?["path"]?.ToString());
+            var data = (JObject)SerializeGameObject(go);
+            data["path"] = HierarchyPath(go);
+            if (!go.activeInHierarchy) data["active"] = false;
+            return new JObject { ["status"] = "Success", ["data"] = data };
         }
 
         private static JToken FindObjects(JToken p)
@@ -68,18 +68,18 @@ namespace UnityMCP.Editor
             if (!string.IsNullOrEmpty(typeName))
             {
                 var type = FindType(typeName);
-                if (type == null) return new JObject { ["objects"] = new JArray() };
+                if (type == null) return new JObject { ["objects"] = new JArray(), ["total"] = 0, ["truncated"] = false };
 
                 results = Resources.FindObjectsOfTypeAll(type)
                     .OfType<Component>()
                     .Select(c => c.gameObject)
                     .Distinct()
-                    .Where(go => go.hideFlags == HideFlags.None);
+                    .Where(go => go.hideFlags == HideFlags.None && !EditorUtility.IsPersistent(go));
             }
             else
             {
                 results = Resources.FindObjectsOfTypeAll<GameObject>()
-                    .Where(go => go.hideFlags == HideFlags.None);
+                    .Where(go => go.hideFlags == HideFlags.None && !EditorUtility.IsPersistent(go));
             }
 
             results = FilterByName(results, name);
@@ -87,7 +87,9 @@ namespace UnityMCP.Editor
             if (!string.IsNullOrEmpty(tag))
                 results = results.Where(go => go.CompareTag(tag));
 
-            return new JObject { ["objects"] = new JArray(results.Take(50).Select(SerializeGameObject)) };
+            List<GameObject> matches = results.ToList();
+            var rows = new JArray(matches.Take(50).Select(SerializeGameObject));
+            return new JObject { ["objects"] = rows, ["total"] = matches.Count, ["truncated"] = matches.Count > rows.Count };
         }
 
         private static IEnumerable<GameObject> FilterByName(IEnumerable<GameObject> results, string name)

@@ -99,7 +99,10 @@ SEARCH_MANAGER_TOOL: JsonObject = {
         "type": "object",
         "oneOf": [
             {
-                "description": "Find objects by name regex, tag, or type",
+                "description": (
+                    "Find objects: query is a case-insensitive regex on the object name, type a component type name "
+                    "(Light), tag a tag. At most 50 rows; total counts all"
+                ),
                 "properties": {
                     "strategy": {"const": "regex"},
                     "query": {"type": "string"},
@@ -109,7 +112,7 @@ SEARCH_MANAGER_TOOL: JsonObject = {
                 "required": ["strategy"],
             },
             {
-                "description": "Find a single object by its scene hierarchy path",
+                "description": "Find one object by its scene path (Canvas/Shop/Buy), active or not",
                 "properties": {"strategy": {"const": "path"}, "query": {"type": "string"}},
                 "required": ["strategy", "query"],
             },

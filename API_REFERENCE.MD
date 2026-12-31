@@ -213,6 +213,8 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 
 The MCP bridge is the recommended AI-client surface. It exposes 14 tools and two static read-only resources through `resources/list` and `resources/read`.
 
+A tool result is one text block with compact JSON: no spaces after commas and colons, and letters outside ASCII as they are. Parse it; do not search it for text with spaces. A failed call has `error.code`, `error.message` and, if the server gave more facts, `error.data`. The C# stack trace is left out; the raw HTTP answer has it in `error.data.stackTrace`, and so does the bridge in command line mode.
+
 ### `unity_scene_manager`
 Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`, `save_scene`, `list_scenes`.
 
@@ -233,6 +235,10 @@ Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_proper
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 
+`regex` (raw `find_objects`): `query` is a case-insensitive regular expression on the object **name**, `type` is a **component type name** such as `Light` or `Button`, `tag` is a tag; an object must match all that are given. It returns at most 50 `objects`, plus `total` (all matches) and `truncated`. Objects inside prefab files are not returned.
+
+`path` (raw `find_by_path`): `query` is the scene path, for example `Canvas/Shop/Buy`. Inactive objects are found too (`data.active` is then `false`), and `data.path` has the full path. Without a leading `/`, the end of a path is enough if only one object matches (`Shop/Buy`). Several matches are an error that lists their ids. A miss names the deepest part of the path that exists, and its children.
+
 `references` with `symbol: {kind, type, name}` (or flat `kind`/`type`/`name`) calls `nexus.asset_impact` `find_references`; without it the target mode (`target_id` / `target_guid`) is unchanged. `impact` calls `analyze_change_impact` and needs `change` and `type` (`name` for field and method changes). Both accept `paths` and `max_results`.
 
 ### `unity_asset_manager`
@@ -242,6 +248,8 @@ Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantia
 
 ### `unity_editor_controller`
 Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`.
+
+`read_logs` returns the newest `count` entries (default 100), newest first. `filter` narrows them before `count` is applied. Exactly `error`, `exception`, `warning` or `log` (any case) selects this type; the types are separate, so `error` does not include exceptions. Any other text selects entries whose message or stack trace contains it; it is case-sensitive and not a regular expression. If nothing matches, `hint` explains the filter. Only entries since the last script reload are kept, at most the newest 5,000. The raw method has `filter_type` and `search_text` for the same.
 
 `play` and `pause` need `state` (`true` or `false`); without it they return an error and change nothing. `play` answers `Entering` or `Exiting` at once; call `unity_wait(condition="play_mode", state=...)` to know that the state is reached. `AlreadyInState` means that there was nothing to do.
 
