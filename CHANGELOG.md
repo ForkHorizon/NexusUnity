@@ -38,6 +38,8 @@ All notable public changes to Nexus Unity are documented here.
 - Game view pictures taken in Edit Mode while another app was in front showed the state before the last change. If the scene has one screen camera, the main camera, it is now rendered once before the picture is read (about 0.7 s).
 - `set_player_pref` with `"value": null` no longer stores an empty text over the saved value. A missing or null `key` or `value` in `get_player_pref` and `set_player_pref` is now a clear error, and nothing is written (#101).
 - `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
+- The MCP bridge answers every request that has an id, also a malformed one. Before, `arguments` as text, `name: null` or `timeout_seconds: "5"` were only logged, and the client waited until its own timeout. Wrong shapes get `-32602` with the name of the argument, other failures `-32603`, and a line that is not one JSON object `-32600`. Run `Auto Setup` again to update the bridge in your project (#77).
+- `unity_write_and_compile` checks all `files` before it writes the first one. A missing `path` or `content` no longer leaves half of the files written. A call without `files` is now an error.
 
 ## [1.7.0] - 2026-12-30
 
