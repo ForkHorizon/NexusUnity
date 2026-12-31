@@ -244,5 +244,42 @@ namespace UnityMCP.Editor.Tests
             Assert.IsFalse((bool)isProbe.Invoke(null, new object[] { "{\"method\":\"capture_game_view_screenshot\",\"params\":{\"x\":\"get_server_status\"}}" }));
             Assert.IsFalse((bool)isProbe.Invoke(null, new object[] { "not json get_server_status" }));
         }
+
+        [Test]
+        public async Task Start_OffMainThread_IsQueuedOnTheUpdateLoop()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            int savedPort = MCPServer.Port;
+            try
+            {
+                if (MCPServer.State != ServerState.Stopped) MCPServer.Stop();
+                await Task.Delay(200);
+                int port = FreeLoopbackPort();
+                MCPServer.Port = port;
+
+                Assert.IsTrue(Task.Run(() => MCPServer.Start()).Wait(2000), "Start must return at once.");
+                // No await before this check: delayCall does run in a test run and would empty its list.
+                Assert.IsFalse(IsStartInDelayCall(), "delayCall does not run while Unity is in the background.");
+
+                for (int i = 0; i < 50 && MCPServer.State != ServerState.Running; i++) await Task.Delay(100);
+                Assert.AreEqual(ServerState.Running, MCPServer.State);
+                Assert.IsTrue(IsPortBusy(port), "Server should listen on its port.");
+            }
+            finally
+            {
+                // A Start that is still queued must run now, not later on the restored port.
+                EditorApplication.delayCall -= MCPServer.Start;
+                MCPServer.HandleMainThreadQueue();
+                MCPServer.Stop();
+                MCPServer.Port = savedPort;
+                LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        private static bool IsStartInDelayCall()
+        {
+            Delegate[] entries = EditorApplication.delayCall?.GetInvocationList() ?? Array.Empty<Delegate>();
+            return Array.Exists(entries, e => e.Method.Name == "Start" && e.Method.DeclaringType == typeof(MCPServer));
+        }
     }
 }
