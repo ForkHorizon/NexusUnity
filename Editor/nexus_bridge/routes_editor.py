@@ -114,6 +114,12 @@ def _compilation_result(status: str, ready: bool, reason: str, epoch: JsonObject
     }
 
 
+def _scene_report(source: JsonObject) -> JsonObject:
+    """What the last refresh did with open scenes that were changed on disk, ready to be added to an answer."""
+    scenes = source.get("scenes")
+    return {"scenes": scenes} if isinstance(scenes, list) and scenes else {}
+
+
 def _readiness_cycle_finished(
     baseline_compile: int, baseline_reload: int, payload: JsonObject, saw_blocked: bool
 ) -> bool:
@@ -156,7 +162,9 @@ def _wait_for_compilation(timeout: float, start_time: float | None = None) -> Js
             time.sleep(_READINESS_POLL_SECONDS)
             continue
         if _readiness_cycle_finished(baseline_compile, baseline_reload, payload, saw_blocked):
-            return _compilation_result("Ready", True, last_reason, epoch, start_time)
+            answer = _compilation_result("Ready", True, last_reason, epoch, start_time)
+            answer["result"].update(_scene_report(payload))
+            return answer
         saw_blocked = True
         time.sleep(_READINESS_POLL_SECONDS)
     return _compilation_result("Timeout", False, last_reason, last_epoch, start_time)
@@ -223,6 +231,7 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
             "status": "Failed" if compiler_errors else wait_status,
             "time_waited_seconds": time_waited,
             "compiler_errors": compiler_errors,
+            **_scene_report(wait_result),
         }
     }
 
