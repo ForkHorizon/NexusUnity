@@ -92,6 +92,26 @@ namespace UnityMCP.Editor
             EditorApplication.update += releaseAction;
         }
 
+        private const string QueuedInputNote =
+            "Queued in the Input System only. Code that reads the old UnityEngine.Input class, and UI driven by StandaloneInputModule, does not see it. "
+            + "Nexus did not check whether the game reacted: read the game state before you rely on it.";
+
+        /// <summary>Answer for input that was queued. Nothing is known about its effect, so it never says Success.</summary>
+        internal static JObject QueuedInputAnswer()
+        {
+            return new JObject { ["status"] = "Submitted", ["note"] = QueuedInputNote };
+        }
+
+        /// <summary>Answer for an action word that queued nothing.</summary>
+        internal static JObject UnknownInputActionAnswer(string action, string validActions)
+        {
+            return new JObject
+            {
+                ["status"] = "Failed",
+                ["note"] = $"Nothing was queued: unknown action '{action}'. Valid actions: {validActions}."
+            };
+        }
+
         private static JToken SimulateMouse(JToken p)
         {
             var mouse = Mouse.current;
@@ -110,6 +130,7 @@ namespace UnityMCP.Editor
             var state = new MouseState();
             state.position = pos;
 
+            JObject answer = QueuedInputAnswer();
             switch (action.ToLower())
             {
                 case "move":
@@ -124,9 +145,13 @@ namespace UnityMCP.Editor
                 case "click":
                     QueueCrossFrameMouseClick(mouse, state, button);
                     break;
+                default:
+                    answer = UnknownInputActionAnswer(action, "move, press, release, click");
+                    break;
             }
 
-            return new JObject { ["status"] = "Success", ["position"] = new JObject { ["x"] = pos.x, ["y"] = pos.y } };
+            answer["position"] = new JObject { ["x"] = pos.x, ["y"] = pos.y };
+            return answer;
         }
 
         private static JToken SimulateTouch(JToken p)
@@ -141,6 +166,7 @@ namespace UnityMCP.Editor
             Vector2 pos = GetScreenPosition(p);
             int touchId = p["id"]?.Value<int>() ?? 1;
 
+            JObject answer = QueuedInputAnswer();
             switch (action.ToLower())
             {
                 case "press":
@@ -152,9 +178,12 @@ namespace UnityMCP.Editor
                 case "release":
                     InputSystem.QueueStateEvent(touch, new TouchState { touchId = touchId, phase = UnityEngine.InputSystem.TouchPhase.Ended, position = pos });
                     break;
+                default:
+                    answer = UnknownInputActionAnswer(action, "press, move, release");
+                    break;
             }
 
-            return new JObject { ["status"] = "Success" };
+            return answer;
         }
 
         private static JToken ClickObjectInGame(JToken p)
@@ -189,12 +218,10 @@ namespace UnityMCP.Editor
 
             QueueCrossFrameMouseClick(mouse, state, MouseButton.Left);
 
-            return new JObject 
-            { 
-                ["status"] = "Success", 
-                ["screen_position"] = new JObject { ["x"] = finalPos.x, ["y"] = finalPos.y },
-                ["object_name"] = target.name
-            };
+            JObject answer = QueuedInputAnswer();
+            answer["screen_position"] = new JObject { ["x"] = finalPos.x, ["y"] = finalPos.y };
+            answer["object_name"] = target.name;
+            return answer;
         }
     }
 }

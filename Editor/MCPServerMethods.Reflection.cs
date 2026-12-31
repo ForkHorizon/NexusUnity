@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -129,7 +130,7 @@ namespace UnityMCP.Editor
                     continue;
                 }
 
-                if (!IsMatchingJsonType(paramType, jsonValue.Type)) return false;
+                if (!IsMatchingJsonType(paramType, ReadDateFor(paramType, jsonValue).Type)) return false;
             }
             return true;
         }
@@ -182,7 +183,15 @@ namespace UnityMCP.Editor
             if (expectedType == typeof(double)) return (double)jsonValue;
             if (expectedType == typeof(bool)) return (bool)jsonValue;
             if (expectedType == typeof(string)) return (string)jsonValue;
-            return jsonValue.ToObject(expectedType);
+            return ReadDateFor(expectedType, jsonValue).ToObject(expectedType);
+        }
+
+        // A text for a parameter that is a date is read as a date, so a UTC time stays UTC.
+        private static JToken ReadDateFor(Type expectedType, JToken jsonValue)
+        {
+            Type valueType = Nullable.GetUnderlyingType(expectedType) ?? expectedType;
+            if (valueType != typeof(DateTime) && valueType != typeof(DateTimeOffset)) return jsonValue;
+            return jsonValue.Type == JTokenType.String ? JToken.Parse(jsonValue.ToString(Formatting.None)) : jsonValue;
         }
 
         private static JToken FormatResult(MethodInfo method, object result)

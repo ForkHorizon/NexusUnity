@@ -24,6 +24,7 @@ Schema compatibility notes:
 
 - `unity_write_and_compile` is the supported code-edit macro. Older references to `unity_apply_code_change` are stale and should be replaced.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- A text that looks like a date is not changed: `2026-12-24T15:02:11Z` stays this text in names, values, searches and ids. Only an `invoke_method` parameter of a C# date type reads it as a date.
 - `create_scene` accepts optional `path` and `open_if_exists`, so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path` for visible non-origin object creation.
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.
@@ -37,6 +38,7 @@ Schema compatibility notes:
 - `write_file` and `write_files_batch` create missing parent directories after path validation.
 - `invoke_method.arguments` is an optional JSON array of positional arguments.
 - `click_object_in_game` accepts either `instance_id` or hierarchy `path`.
+- `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted`: the event is queued in the Input System only. Games that read the old `UnityEngine.Input`, and UI driven by `StandaloneInputModule`, do not see it, and the effect is not checked. An unknown `action` answers `Failed` and queues nothing.
 
 ### Raw Tool Catalog
 
@@ -244,6 +246,8 @@ Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantia
 
 ### `unity_editor_controller`
 Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`.
+
+`read_logs` returns the newest `count` entries (default 100), newest first. `filter` narrows them before `count` is applied. Exactly `error`, `exception`, `warning` or `log` (any case) selects this type; the types are separate, so `error` does not include exceptions. Any other text selects entries whose message or stack trace contains it; it is case-sensitive and not a regular expression. If nothing matches, `hint` explains the filter. Only entries since the last script reload are kept, at most the newest 5,000. The raw method has `filter_type` and `search_text` for the same.
 
 `play` and `pause` need `state` (`true` or `false`); without it they return an error and change nothing. `play` answers `Entering` or `Exiting` at once; call `unity_wait(condition="play_mode", state=...)` to know that the state is reached. `AlreadyInState` means that there was nothing to do.
 

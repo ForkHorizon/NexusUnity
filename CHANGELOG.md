@@ -8,12 +8,18 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_component_manager` has the action `read_fields`: only the named serialized fields of one component. `unity_hierarchy_manager` has the action `get`: one GameObject with its transform, components and direct children. Both replace a scene dump when the object is known. They work with older packages too.
 - `find_objects` (`unity_search_manager`, `strategy: "regex"`) returns `total` and `truncated`. It still returns at most 50 rows, but no longer hides that there are more. The tool schema and `API_REFERENCE.MD` now say that `query` is a regular expression on names and `type` a component type (#195).
 
+### Changed
+- **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
+
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
 - Taking a picture of the Game view or the Scene view in a project with the colour space Gamma no longer writes the warning "Requested RenderTexture with sRGB format" to the Console each time. The pictures are the same as before.
 - If a Unity version hides the Game view texture, `nexus.capture_game_view` says so (`capture_failed`, not retryable) instead of asking for an open Game view.
 - `find_by_path` (`unity_search_manager`, `strategy: "path"`) finds inactive objects and returns `path`, and `active: false` for an inactive one. A miss names the deepest part of the path that exists and its children. If several objects match, the call now fails with their ids; before, it returned one of them without saying so.
 - `find_objects` no longer returns objects that are inside prefab files.
+- A text that looks like a date, such as `2026-12-24T15:02:11Z`, reaches every method as it was sent. Before, the server turned it into a date: PlayerPrefs and text fields stored another text with `Success`, searches found nothing, and a JSON-RPC `id` of this form came back changed. Auto Setup no longer rewrites such texts of other servers in a client config.
+- `unity_editor_controller` `read_logs` no longer drops `filter`. `error`, `exception`, `warning` and `log` select this type, any other text selects entries that contain it. Before, the filter was ignored and all entries came back. An empty result now has a `hint` (#197).
+- `set_active` on a prefab instance is no longer lost when the scene is saved in the same batch while the prefab asset has unsaved changes.
 
 ## [1.7.0] - 2026-12-30
 

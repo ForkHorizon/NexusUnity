@@ -80,7 +80,7 @@ namespace UnityMCP.Editor
         {
             try
             {
-                JObject request = JObject.Parse(json);
+                JObject request = NexusJson.Parse(json);
                 return ProcessJsonRequest(request);
             }
             catch (Exception e)
@@ -105,6 +105,7 @@ namespace UnityMCP.Editor
                 using (var jsonReader = new JsonTextReader(reader))
                 {
                     jsonReader.CloseInput = false;
+                    jsonReader.DateParseHandling = DateParseHandling.None;
                     JObject request = JObject.Load(jsonReader);
                     return ProcessJsonRequest(request);
                 }
@@ -124,7 +125,7 @@ namespace UnityMCP.Editor
         {
             try
             {
-                JObject request = JObject.Parse(json);
+                JObject request = NexusJson.Parse(json);
                 JToken id = request["id"];
                 string method = request["method"]?.ToString();
                 if (method == null) return CreateErrorResponse(id, -32600, "Method missing");
