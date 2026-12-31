@@ -30,6 +30,7 @@ namespace UnityMCP.Editor
         private const string Unreadable = "unreadable";
         private static readonly string[] ConflictMarkers = { "<<<<<<<", "=======", ">>>>>>>" };
         private const string SceneRootsEntry = "--- !u!1660057539 "; // current Unity versions write it as the last one
+        private const string NulBytes = "the file has NUL bytes";
         private const string EmptyFileHash = "D41D8CD98F00B204E9800998ECF8427E";
 
         private const string WillReload = "will_reload";
@@ -219,15 +220,20 @@ namespace UnityMCP.Editor
         {
             try
             {
-                using (var reader = new StreamReader(OpenFile(path), Encoding.UTF8, false))
+                using (FileStream file = OpenFile(path))
+                using (var reader = new StreamReader(file, Encoding.UTF8, false))
                 {
-                    if (reader.Peek() == 0) return null; // a binary scene
+                    // A binary scene starts with zeros too, but its header has the format version in bytes 8 to 11.
+                    var head = new byte[64];
+                    if (file.Read(head, 0, head.Length) > 0 && head[0] == 0)
+                        return head.Any(value => value != 0) ? null : NulBytes;
+                    file.Position = 0;
                     string line = reader.ReadLine();
                     if (line == null || !line.StartsWith("%YAML", StringComparison.Ordinal)) return "the file does not start with %YAML";
                     bool hasObjects = false;
                     for (; line != null; line = reader.ReadLine())
                     {
-                        if (line.IndexOf('\0') >= 0) return "the file has NUL bytes";
+                        if (line.IndexOf('\0') >= 0) return NulBytes;
                         if (line.Length > 0 && "<=>".IndexOf(line[0]) >= 0
                             && ConflictMarkers.Any(marker => line.StartsWith(marker, StringComparison.Ordinal)))
                             return "the file has merge conflict markers";

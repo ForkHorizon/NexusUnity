@@ -503,6 +503,30 @@ namespace UnityMCP.Editor.Tests
             AssertWarning(scenes, "does not end with a line break");
         }
 
+        [Test]
+        public void FileFilledWithZeros_KeepsTheOpenScene()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            File.WriteAllBytes(ScenePath, new byte[new FileInfo(ScenePath).Length]);
+
+            JArray scenes = OpenSceneFiles.Refresh(false);
+            Assert.AreEqual("reload_failed", (string)scenes.Single()["result"]);
+            StringAssert.Contains("NUL", (string)scenes[0]["reason"]);
+            CollectionAssert.Contains(NamesIn(Probe), "NexusProbeA");
+        }
+
+        [Test]
+        public void BinaryFile_IsLoaded()
+        {
+            var source = new GameObject("NexusProbeB");
+            UnityEditorInternal.InternalEditorUtility.SaveToSerializedFileAndForget(new Object[] { source, source.transform }, ScenePath, false);
+            Object.DestroyImmediate(source);
+            Assert.AreEqual(0, File.ReadAllBytes(ScenePath)[0]);
+
+            AssertOnlyEntry(OpenSceneFiles.Refresh(false), "reloaded");
+            CollectionAssert.AreEqual(new[] { "NexusProbeB" }, NamesIn(Probe));
+        }
+
         static void AssertWarning(JArray scenes, string cause)
         {
             StringAssert.Contains(cause, (string)scenes[0]["warning"] ?? "");
