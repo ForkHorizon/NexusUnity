@@ -17,6 +17,8 @@ All notable public changes to Nexus Unity are documented here.
 - `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
 - `set_property` without a `value` is an error. `edit_prefab_asset` no longer saves the prefab when no property was updated, and it is an error when Unity could not save it.
+- `set_property` and `edit_prefab_asset` refuse a raw number that the field cannot hold (`'<path>' cannot hold the number N.`); before, it was cut, or the call answered `Success` and stored nothing.
+- `set_property` with the id of a component together with `component_name` is now an error (`Component not found`); before, the name was ignored.
 - `set_property` without `component_name` and `edit_prefab_asset` refuse a reference from a saved file to an object of a scene or to one that was never saved. Unity would store null.
 
 ### Deprecated
@@ -36,12 +38,17 @@ All notable public changes to Nexus Unity are documented here.
 - macOS: starting or stopping Play through Nexus no longer brings Unity to the front, and Nexus no longer gives the focus back to the previous app while Play starts. That focus change reached the game in its first frames, so games that pause on focus loss paused themselves. Unity now stays where it is when Play stops; bring it to the front yourself if you want to look at the Editor.
 - `unity_editor_controller` `read_logs` no longer drops `filter`. `error`, `exception`, `warning` and `log` select this type, any other text selects entries that contain it. Before, the filter was ignored and all entries came back. An empty result now has a `hint` (#197).
 - `set_active` on a prefab instance is no longer lost when the scene is saved in the same batch while the prefab asset has unsaved changes.
+- A refresh that a script write had queued before a domain reload now also runs while Unity is in the background, and so does `MCPServer.Start()` when it is called from another thread. Both waited for `EditorApplication.delayCall`, which Unity does not run in the background.
 - Game view pictures taken in Edit Mode while another app was in front showed the state before the last change. If the scene has one screen camera, the main camera, it is now rendered once before the picture is read (about 0.7 s).
 - `set_player_pref` with `"value": null` no longer stores an empty text over the saved value. A missing or null `key` or `value` in `get_player_pref` and `set_player_pref` is now a clear error, and nothing is written (#101).
 - `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
 - `unity_component_manager` `set_property` works for fields of components: `component_name` is no longer dropped, and `value` can be any JSON value (#55). Before, a number or colour sent as text answered `Property updated` and changed nothing.
 - `set_property` and `edit_prefab_asset` use the same converter and the same field names as `update_properties` (#100, #123).
 - When a GameObject does not have the field, the error names the components that have it.
+- After a script reload the server is back on the first editor update instead of the 61st. With Unity in the background it was closed for about 10 seconds in a small test project; now it is about 0.2 seconds.
+- `Stop` between a script reload and the automatic start now cancels that start (#108), and Unity's asset import worker processes no longer initialize Nexus or start a server.
+- The MCP bridge answers every request that has an id, also a malformed one. Before, `arguments` as text, `name: null` or `timeout_seconds: "5"` were only logged, and the client waited until its own timeout. Wrong shapes get `-32602` with the name of the argument, other failures `-32603`, and a line that is not one JSON object `-32600`. Run `Auto Setup` again to update the bridge in your project (#77).
+- `unity_write_and_compile` checks all `files` before it writes the first one. A missing `path` or `content` no longer leaves half of the files written. A call without `files` is now an error.
 
 ## [1.7.0] - 2026-12-30
 

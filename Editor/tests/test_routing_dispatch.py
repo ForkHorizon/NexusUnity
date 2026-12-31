@@ -162,6 +162,16 @@ class RouteHandlerTests(unittest.TestCase):
         )
 
 
+class ActionTypeTests(unittest.TestCase):
+    def test_action_that_is_not_text_is_an_invalid_action(self) -> None:
+        for tool in ("hierarchy_manager", "scene_manager"):
+            with self.subTest(tool=tool):
+                error = routing.route_tool(tool, {"action": ["a"]})["error"]
+
+                self.assertEqual(-32602, error["code"])
+                self.assertTrue(error["message"].startswith("Invalid action"))
+
+
 class SetPropertyRouteTests(unittest.TestCase):
     def _route(self, **args: Any) -> tuple[dict[str, Any], Mock]:
         with patch("nexus_bridge._transport.call_unity", return_value={"result": {"ok": True}}) as mock_call_unity:
