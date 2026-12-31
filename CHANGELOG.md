@@ -16,9 +16,13 @@ All notable public changes to Nexus Unity are documented here.
 - `update_component`, `update_scriptable_object` and `create_hierarchy`: a value that cannot be written is now an entry in `errors` that says what the field needs. Before, it was skipped and counted as updated. This covers types without a converter (quaternion, `Vector2Int`, `LayerMask`, animation curves and others), colours as objects, unknown enum names, enum numbers outside the list, wrong or unknown keys in vectors, `Rect`, `Bounds` and nested objects, and a single value for an array. Two values that were stored before are refused too: JSON `true` for an enum with a member named `True` (send the text `"True"`), and a list of `null` for a `[SerializeReference]` list.
 - `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
+- `refresh_asset_database` (`refresh_assets`, `asset_manager` `refresh`) answers `status: "Refreshing"` in Edit Mode, with a `hint` and without `compiler_errors`, and readiness stays not-ready until the refresh, compile and reload are over. It used to answer `Success` before anything had happened. Call `unity_wait` after it. Inside `batch_execute` the refresh now runs after the whole batch.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
+
+### Removed
+- The macOS code that raised Unity and gave the focus back: `AppNapBypass.ScheduleActivation`, `ReturnToPreviousApp` and `CacheApplicationPath` (#115, #132). The App Nap bypass itself is unchanged.
 
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
@@ -42,6 +46,9 @@ All notable public changes to Nexus Unity are documented here.
 - `Stop` between a script reload and the automatic start now cancels that start (#108), and Unity's asset import worker processes no longer initialize Nexus or start a server.
 - The MCP bridge answers every request that has an id, also a malformed one. Before, `arguments` as text, `name: null` or `timeout_seconds: "5"` were only logged, and the client waited until its own timeout. Wrong shapes get `-32602` with the name of the argument, other failures `-32603`, and a line that is not one JSON object `-32600`. Run `Auto Setup` again to update the bridge in your project (#77).
 - `unity_write_and_compile` checks all `files` before it writes the first one. A missing `path` or `content` no longer leaves half of the files written. A call without `files` is now an error.
+- macOS: with another app in front, `refresh_assets` did not refresh. It raised Unity and said `Success`, so `refresh_assets`, `wait`, `play` ran the old code. The refresh now runs in the background, and neither it nor a script write brings Unity to the front.
+- A refresh no longer passes `ImportAssetOptions.ForceUpdate` (#199).
+- `attach_script` keeps readiness not-ready until the new script is compiled and loaded, like the other script writes.
 
 ## [1.7.0] - 2026-12-30
 
