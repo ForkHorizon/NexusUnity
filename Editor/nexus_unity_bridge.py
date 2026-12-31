@@ -75,6 +75,7 @@ _routing = importlib.import_module("nexus_bridge.routing")
 STATIC_TOOLS = _schemas.MCP_TOOLS
 STATIC_RESOURCES = _schemas.STATIC_RESOURCES
 route_tool = _routing.route_tool
+agent_error = _routing.agent_error
 
 logger = logging.getLogger("nexus_bridge")
 
@@ -149,16 +150,13 @@ def _handle_tool_call(request: dict, req_id) -> dict:
 
     unity_res = route_tool(name, args)
     if "error" in unity_res:
-        return {"jsonrpc": "2.0", "id": req_id, "error": unity_res["error"]}
+        return {"jsonrpc": "2.0", "id": req_id, "error": agent_error(unity_res["error"])}
 
     result_content = unity_res.get("result", unity_res)
     if isinstance(result_content, dict) and "content" in result_content:
         return {"jsonrpc": "2.0", "id": req_id, "result": result_content}
-    return {
-        "jsonrpc": "2.0",
-        "id": req_id,
-        "result": {"content": [{"type": "text", "text": json.dumps(result_content)}]},
-    }
+    text = json.dumps(result_content, separators=(",", ":"), ensure_ascii=False)
+    return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text}]}}
 
 
 def _rpc_initialize(_request: dict, req_id: Any) -> dict:

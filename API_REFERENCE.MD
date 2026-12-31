@@ -213,6 +213,8 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 
 The MCP bridge is the recommended AI-client surface. It exposes 14 tools and two static read-only resources through `resources/list` and `resources/read`.
 
+A tool result is one text block with compact JSON: no spaces after commas and colons, and letters outside ASCII as they are. Parse it; do not search it for text with spaces. A failed call has `error.code`, `error.message` and, if the server gave more facts, `error.data`. The C# stack trace is left out; the raw HTTP answer has it in `error.data.stackTrace`, and so does the bridge in command line mode.
+
 ### `unity_scene_manager`
 Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`, `save_scene`, `list_scenes`.
 
@@ -252,6 +254,8 @@ Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_lo
 `play` and `pause` need `state` (`true` or `false`); without it they return an error and change nothing. `play` answers `Entering` or `Exiting` at once; call `unity_wait(condition="play_mode", state=...)` to know that the state is reached. `AlreadyInState` means that there was nothing to do.
 
 `get_tool_usage_stats` returns in-memory call counts, average/total durations, `last_error_type`, and sanitized `last_error` with sensitive paths redacted; `reset_tool_usage_stats` resets the counters. Raw `run_tests` returns `status: "Submitted"` after Unity accepts the asynchronous request; it does not claim that execution has begun or completed. `run_tests_wait` triggers `run_tests` and polls raw `get_test_results` from the Python bridge so Unity's main thread is not blocked while the agent waits. If submission is rejected, `run_tests_wait` returns that result without polling.
+
+`play` works while another app is in front. It never brings Unity to the front, neither when Play starts nor when it stops.
 
 ### `unity_ui_automation`
 Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_window_rect`, `capture_window_snapshot`, `click`, `input`.

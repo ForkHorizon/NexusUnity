@@ -20,6 +20,7 @@ from .routes_base import (  # noqa: F401
     _invalid_action,
     _result_object,
     _transform_params,
+    agent_error,
 )
 from .routes_editor import (  # noqa: F401
     _poll_test_results,

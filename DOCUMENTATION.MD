@@ -194,6 +194,7 @@ PlayerPrefs cleanup should use specific disposable keys. `unity_playerprefs_mana
 - Auto Setup reports success but the client does not connect: confirm you used the card for the client you actually run (Claude Code reads `.mcp.json`, not the Claude Desktop config), then reload the client (`/mcp` in Claude Code) after starting the Nexus server.
 - Bridge fails to launch on Windows: verify a Python 3 interpreter is on `PATH` (`python --version` or `py --version`); the generated config uses `python3`, `python`, or `py` in that order.
 - Gemini card shows `Not found` or disabled Auto Setup: the CLI is not on the Editor's `PATH`. Install it and ensure `where gemini` (Windows) or `which gemini` (macOS/Linux) resolves, or use `Copy Config`.
+- You need the C# stack trace of a failed tool call: the MCP answer leaves it out. Run the same call in command line mode (`python3 nexus_unity_bridge.py <tool without unity_> key=value`) or send the raw HTTP request; both show `error.data.stackTrace`. For a file that `write_and_compile` could not write, call `write_file` with `path`, `content` and `confirm=true` instead.
 
 ## Packaging Rules
 
