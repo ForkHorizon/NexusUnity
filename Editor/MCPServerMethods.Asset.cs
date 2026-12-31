@@ -143,34 +143,72 @@ namespace UnityMCP.Editor
             throw new Exception("Color must be a hex string or object with r/g/b/a fields");
         }
 
-        private static JToken RefreshAssetDatabase(JToken p)
+        private static JToken RefreshAssetDatabase(JToken p) => RefreshAssets(IsInPlayMode());
+
+        // Also true while Play Mode is paused, starts or stops.
+        private static bool IsInPlayMode() =>
+            EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
+
+        // On macOS only if Unity is in front. Read at the call, not when the refresh runs.
+        private static bool SavesAfterRefresh()
+        {
+            #if UNITY_EDITOR_OSX
+            return UnityEditorInternal.InternalEditorUtility.isApplicationActive;
+            #else
+            return true;
+            #endif
+        }
+
+        internal static JObject RefreshAssets(bool isPlaying)
         {
             EditorReadiness.PublishFromEditor();
+            if (!isPlaying && EditorReadiness.ScriptRefreshQueued)
+            {
+                _saveAfterRefresh |= SavesAfterRefresh();
+                // Harmless if the first handler still waits, and it helps if that one was lost.
+                QueueRefresh();
+                return RefreshingAnswer();
+            }
+
             EditorReadiness.Snapshot readiness = EditorReadiness.Published;
             if (EditorReadiness.BlocksForcedRefresh(readiness))
-                return new JObject { ["status"] = "Compiling", ["is_compiling"] = readiness.IsCompiling, ["is_updating"] = true, ["compiler_errors"] = new JArray() };
+                return new JObject
+                {
+                    ["status"] = "Compiling",
+                    ["is_compiling"] = readiness.IsCompiling,
+                    ["is_updating"] = true,
+                    ["compiler_errors"] = new JArray(),
+                    ["hint"] = "This request was not queued. Call unity_wait(condition=\"compilation\"), then refresh again."
+                };
 
-            #if UNITY_EDITOR_OSX
-            // Signal AppNapBypass to bring Unity to the foreground so compilation can happen.
-            AppNapBypass.ScheduleActivation();
+            if (isPlaying) return RefreshInPlayMode();
 
-            if (UnityEditorInternal.InternalEditorUtility.isApplicationActive)
-            {
-                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
-                AssetDatabase.SaveAssets();
-            }
-            #else
-            AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
-            AssetDatabase.SaveAssets();
-            #endif
+            _saveAfterRefresh = SavesAfterRefresh();
+            TriggerSafeAssetRefresh();
+            return RefreshingAnswer();
+        }
+
+        private static JObject RefreshingAnswer() => new JObject
+        {
+            ["status"] = "Refreshing",
+            ["is_compiling"] = EditorApplication.isCompiling,
+            ["is_updating"] = true,
+            ["hint"] = "The refresh runs on the next editor update and may compile scripts. Call unity_wait(condition=\"compilation\"), then unity_editor_controller(action=\"read_logs\") to see compile errors."
+        };
+
+        private static JObject RefreshInPlayMode()
+        {
+            bool save = SavesAfterRefresh();
+            AssetDatabase.Refresh();
+            if (save) AssetDatabase.SaveAssets();
 
             // Check for immediate compiler errors in the log
             var logs = MCPServer.GetLogs(20, "Error", "");
             var compilerErrors = logs.Where(l => l.Message.Contains("error CS")).Select(l => l.Message).ToList();
 
-            return new JObject 
-            { 
-                ["status"] = compilerErrors.Count > 0 ? "Error" : (EditorApplication.isCompiling ? "Compiling" : "Success"), 
+            return new JObject
+            {
+                ["status"] = compilerErrors.Count > 0 ? "Error" : (EditorApplication.isCompiling ? "Compiling" : "Success"),
                 ["is_compiling"] = EditorApplication.isCompiling,
                 ["is_updating"] = EditorApplication.isUpdating,
                 ["compiler_errors"] = new JArray(compilerErrors)

@@ -22,9 +22,13 @@ All notable public changes to Nexus Unity are documented here.
 - `set_property` with the id of a component together with `component_name` is now an error (`Component not found`); before, the name was ignored.
 - `set_property` without `component_name` and `edit_prefab_asset` refuse a reference from a saved file to an object of a scene or to one that was never saved. Unity would store null.
 - `update_scriptable_object` and `patch_scriptable_object` answer `Partial` instead of `Partial Success`, and `Failed` when nothing was updated; then nothing is saved. The answer has the asset `path`. An asset is refused if an importer makes it from a source file, or if its file is missing or write-protected.
+- `refresh_asset_database` (`refresh_assets`, `asset_manager` `refresh`) answers `status: "Refreshing"` in Edit Mode, with a `hint` and without `compiler_errors`, and readiness stays not-ready until the refresh, compile and reload are over. It used to answer `Success` before anything had happened. Call `unity_wait` after it. Inside `batch_execute` the refresh now runs after the whole batch.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
+
+### Removed
+- The macOS code that raised Unity and gave the focus back: `AppNapBypass.ScheduleActivation`, `ReturnToPreviousApp` and `CacheApplicationPath` (#115, #132). The App Nap bypass itself is unchanged.
 
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
@@ -53,6 +57,9 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_write_and_compile` checks all `files` before it writes the first one. A missing `path` or `content` no longer leaves half of the files written. A call without `files` is now an error.
 - `update_scriptable_object` saves only the asset it changed, no longer every changed asset of the project. It writes the file also when the value is the same, so a renamed field reaches the file. An edit that was made to the file outside Unity is loaded first instead of overwritten.
 - `read_scriptable_object` lists a field that cannot be read in `errors` and answers `Partial` (#96). A field named `type`, `name` or `status` is no longer lost.
+- macOS: with another app in front, `refresh_assets` did not refresh. It raised Unity and said `Success`, so `refresh_assets`, `wait`, `play` ran the old code. The refresh now runs in the background, and neither it nor a script write brings Unity to the front.
+- A refresh no longer passes `ImportAssetOptions.ForceUpdate` (#199).
+- `attach_script` keeps readiness not-ready until the new script is compiled and loaded, like the other script writes.
 
 ## [1.7.0] - 2026-12-30
 
