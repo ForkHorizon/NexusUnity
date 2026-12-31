@@ -164,8 +164,8 @@ namespace UnityMCP.Editor
             EditorReadiness.PublishFromEditor();
             JArray scenes = OpenSceneFiles.Report(isPlaying);
             if (OpenSceneFiles.IsRefused(scenes))
-                return OpenSceneFiles.AddTo(
-                    new JObject { ["status"] = "Failed", ["is_compiling"] = EditorApplication.isCompiling, ["is_updating"] = false }, scenes);
+                return NoteBrokenCode(OpenSceneFiles.AddTo(
+                    new JObject { ["status"] = "Failed", ["is_compiling"] = EditorApplication.isCompiling, ["is_updating"] = false }, scenes));
 
             if (!isPlaying && EditorReadiness.ScriptRefreshQueued)
             {
@@ -193,13 +193,22 @@ namespace UnityMCP.Editor
             return RefreshingAnswer(scenes);
         }
 
-        private static JObject RefreshingAnswer(JArray scenes) => OpenSceneFiles.AddTo(new JObject
+        private static JObject RefreshingAnswer(JArray scenes) => NoteBrokenCode(OpenSceneFiles.AddTo(new JObject
         {
             ["status"] = "Refreshing",
             ["is_compiling"] = EditorApplication.isCompiling,
             ["is_updating"] = true,
             ["hint"] = "The refresh runs on the next editor update and may compile scripts. Call unity_wait(condition=\"compilation\"), then unity_editor_controller(action=\"read_logs\") to see compile errors."
-        }, scenes);
+        }, scenes));
+
+        // The refresh may be the one that repairs the code, so the status stays as it is.
+        private static JObject NoteBrokenCode(JObject answer)
+        {
+            if (!EditorReadiness.CompileFailed) return answer;
+            answer["compile_failed"] = true;
+            answer["hint"] = $"{answer["hint"]} The code did not compile before this refresh; Unity runs the OLD code until it does.";
+            return answer;
+        }
 
         private static JObject RefreshInPlayMode()
         {
@@ -207,17 +216,26 @@ namespace UnityMCP.Editor
             JArray scenes = OpenSceneFiles.Refresh(true);
             if (save) AssetDatabase.SaveAssets();
 
-            // Check for immediate compiler errors in the log
-            var logs = MCPServer.GetLogs(20, "Error", "");
-            var compilerErrors = logs.Where(l => l.Message.Contains("error CS")).Select(l => l.Message).ToList();
-
-            return OpenSceneFiles.AddTo(new JObject
+            EditorReadiness.PublishFromEditor();
+            bool compiling = EditorApplication.isCompiling;
+            // While Unity compiles, the flag still describes the compile before.
+            bool failed = !compiling && EditorReadiness.CompileFailed;
+            var answer = new JObject
             {
-                ["status"] = compilerErrors.Count > 0 ? "Error" : (EditorApplication.isCompiling ? "Compiling" : "Success"),
-                ["is_compiling"] = EditorApplication.isCompiling,
+                ["status"] = compiling ? "Compiling" : failed ? "Failed" : "Success",
+                ["is_compiling"] = compiling,
                 ["is_updating"] = EditorApplication.isUpdating,
-                ["compiler_errors"] = new JArray(compilerErrors)
-            }, scenes);
+                ["compiler_errors"] = new JArray()
+            };
+            if (failed)
+            {
+                answer["code"] = "compile_errors";
+                answer["compile_failed"] = true;
+                answer["compiler_errors"] = new JArray(
+                    MCPServer.GetLogs(20, "Error", "").Select(log => log.Message).Where(message => message.Contains("error CS")));
+            }
+
+            return OpenSceneFiles.AddTo(answer, scenes);
         }
 
         private static JToken ImportAsset(JToken p)

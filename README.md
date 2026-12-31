@@ -189,7 +189,7 @@ Version 1.6.2 keeps the public API backward-compatible while tightening schemas 
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.
 - `set_transform` updates position, rotation, and scale.
 - `get_game_object` returns `transform` and compact `components` data for cheap verify-after-write reads.
-- Script writes require `confirm: true` before Unity compilation is triggered, then keep readiness not-ready until a compile that started after that write reloads, a failed compile settles, or the refresh compiles nothing. A write that arrives during an in-flight compile waits for the next compile. The refresh runs in the background; Unity is not brought to the front.
+- Script writes require `confirm: true` before Unity compilation is triggered, then keep readiness not-ready until a compile that started after that write reloads, a failed compile settles (with `compile_failed: true`), or the refresh compiles nothing. A write that arrives during an in-flight compile waits for the next compile. The refresh runs in the background; Unity is not brought to the front.
 - When the file of an open scene was changed outside Unity, a refresh loads it without Unity's blocking "reload?" dialog. A scene with unsaved changes is kept and reported as a conflict.
 - Play Mode transitions keep readiness probes busy until Unity finishes entering or exiting Play Mode.
 - `create_material` accepts optional `path`, `base_color` / `color`, and `emission_color` so generated materials can be created inside a chosen project folder and made visibly distinct.

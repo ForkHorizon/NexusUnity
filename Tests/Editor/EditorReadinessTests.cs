@@ -521,6 +521,48 @@ namespace UnityMCP.Editor.Tests
             string[] found = EditorSources().Where(path => File.ReadAllText(path).Contains(text)).ToArray();
             CollectionAssert.IsEmpty(found, text);
         }
+
+        [Test]
+        public void FailedState_SurvivesClearLogs()
+        {
+            MCPServerMethods.Init();
+            EditorReadiness.NotifyCompilationStarted();
+            EditorReadiness.NotifyCompilationFinished(true);
+            EditorReadiness.ApplyFailureProbeForTests(true);
+            EditorReadiness.DriveTickForTests(false, false, false);
+            EditorReadiness.DriveTickForTests(false, false, false);
+            Rpc("clear_logs");
+
+            JToken wait = EditorReadiness.BuildWaitPayload(EditorReadiness.Published, 0, false);
+            Assert.AreEqual("Ready", wait["status"].ToString());
+            foreach (JToken state in new[] { Rpc("is_editor_idle"), Rpc("get_server_status")["readiness"], wait })
+            {
+                Assert.AreEqual(true, (bool?)state["ready"], "Unity takes the next call.");
+                Assert.AreEqual(true, (bool?)state["compile_failed"], state.ToString());
+            }
+
+            EditorReadiness.ApplyFailureProbeForTests(false);
+            Assert.AreEqual(false, (bool?)Rpc("is_editor_idle")["compile_failed"]);
+        }
+
+        [Test]
+        public void Refresh_NamesBrokenCode()
+        {
+            const string sentence = "The code did not compile before this refresh; Unity runs the OLD code until it does.";
+            EditorReadiness.ApplyFailureProbeForTests(true);
+            JObject answer = MCPServerMethods.RefreshAssets(false);
+            Assert.AreEqual("Refreshing", answer["status"].ToString());
+            Assert.AreEqual(true, (bool?)answer["compile_failed"]);
+            StringAssert.EndsWith(" " + sentence, answer["hint"].ToString());
+
+            EditorReadiness.ResetForTests();
+            answer = MCPServerMethods.RefreshAssets(false);
+            Assert.IsNull(answer["compile_failed"]);
+            StringAssert.DoesNotContain(sentence, answer["hint"].ToString());
+        }
+
+        static JToken Rpc(string method) =>
+            JObject.Parse(MCPServerMethods.ProcessJsonRpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\"}"))["result"];
     }
 
     /// <summary>Notes the path of each imported asset, so that a test can see what a refresh did.</summary>
