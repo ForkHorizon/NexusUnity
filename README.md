@@ -97,7 +97,7 @@ Nexus Unity supports two public surfaces:
 - Raw HTTP JSON-RPC tools: unprefixed Unity method names returned by `list_tools`.
 - MCP bridge tools: consolidated `unity_` manager tools optimized for AI clients, plus static docs through `resources/list` and `resources/read`.
 
-PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and `confirm: true`, and cannot be undone through Unity Undo.
+PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and `confirm: true`, and cannot be undone through Unity Undo. To set or delete up to 50 single keys in one call, use `values` or `keys` of `unity_playerprefs_manager`.
 
 C# script writes are guarded: `attach_script`, `write_file`, `write_files_batch`, and `unity_write_and_compile` require `confirm: true` when they write `.cs` files and trigger Unity compilation.
 
@@ -168,7 +168,7 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 - `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
 - `unity_component_manager`: add, inspect, read single fields, update, and remove components.
 - `unity_asset_manager`: search, import, refresh, and manage prefab assets.
-- `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, and test-result polling.
+- `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.
 - `capture_game_view_screenshot` and `capture_inspector_screenshot`: structured image data with dimensions, base64 image bytes, and capture duration. Game View defaults to PNG and optionally accepts JPEG, quality, and downscale parameters.
 - Experimental canonical commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` share one handler each and return one envelope (`ok`, `data`, `error`, `meta`). Capture defaults to JPEG at a 768 px longest edge, can crop to an object, and can frame a Scene View on a target (`nexus_look` is an alias). When `com.unity.pipeline` is installed they are also available as optional Pipeline CLI/MCP commands with that same envelope and the same parameter names and defaults. Legacy raw tools keep their existing JSON.
@@ -182,7 +182,7 @@ See `API_REFERENCE.MD` for the complete raw and MCP tool catalogs.
 Version 1.6.2 keeps the public API backward-compatible while tightening schemas and documentation:
 
 - Use `unity_write_and_compile` for code-edit workflows. Older references to `unity_apply_code_change` are outdated and should not be used for the public MCP bridge.
-- `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- `update_component` accepts the preferred `properties` object and the legacy `json_data` string form. A value that cannot be written is listed in `errors`, and the field keeps its old value.
 - `unity_scene_manager` accepts obvious aliases such as `list_scenes`, `create_scene`, `open_scene`, and `save_scene` while preserving action-specific required parameters; invalid manager actions now report the valid action names.
 - `create_scene` accepts optional `path` and `open_if_exists` so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`, which lets agents build visible non-origin objects without fragile follow-up calls.

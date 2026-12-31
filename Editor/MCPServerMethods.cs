@@ -24,8 +24,26 @@ namespace UnityMCP.Editor
 
         private static bool _isMainThread => Thread.CurrentThread.ManagedThreadId == _mainThreadId;
 
-        private static readonly Dictionary<string, Func<JToken, JToken>> _methods = new Dictionary<string, Func<JToken, JToken>>();
-        private static readonly Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> _asyncMethods = new Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>>();
+        private static Dictionary<string, Func<JToken, JToken>> _methods = new Dictionary<string, Func<JToken, JToken>>();
+        private static Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> _asyncMethods = new Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>>();
+
+        // Requests read this pair on their own threads. Init fills new tables and publishes them with one write.
+        private sealed class MethodTables
+        {
+            internal readonly Dictionary<string, Func<JToken, JToken>> Sync;
+            internal readonly Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> Async;
+
+            internal MethodTables(
+                Dictionary<string, Func<JToken, JToken>> sync,
+                Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> async)
+            {
+                Sync = sync;
+                Async = async;
+            }
+        }
+
+        // Must stay below _methods and _asyncMethods: static initialisers run in the order of the text.
+        private static volatile MethodTables _published = new MethodTables(_methods, _asyncMethods);
 
         internal static void Init()
         {
@@ -44,8 +62,8 @@ namespace UnityMCP.Editor
             MCPServer.RefreshMainThreadCachedState();
             CacheEnvironmentPaths();
             NexusEditorLog.Log(NexusLogCategory.Api, "[MCP] MCPServerMethods.Init starting...");
-            _methods.Clear();
-            _asyncMethods.Clear();
+            _methods = new Dictionary<string, Func<JToken, JToken>>();
+            _asyncMethods = new Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>>();
             ClearCache();
             RegisterCoreMethods();
             RegisterSceneMethods();
@@ -67,6 +85,7 @@ namespace UnityMCP.Editor
             RegisterContextMethods();
             RegisterDeltaMethods();
             Commands.NexusLegacyCommandProjection.Register(_methods, _asyncMethods);
+            _published = new MethodTables(_methods, _asyncMethods);
             NexusEditorLog.Log(NexusLogCategory.Api, $"[MCP] MCPServerMethods.Init completed. Registered {_methods.Count} sync and {_asyncMethods.Count} async methods.");        }
 
         /// <summary>
@@ -130,7 +149,7 @@ namespace UnityMCP.Editor
                 string method = request["method"]?.ToString();
                 if (method == null) return CreateErrorResponse(id, -32600, "Method missing");
 
-                if (_asyncMethods.TryGetValue(method, out var asyncFunc))
+                if (_published.Async.TryGetValue(method, out var asyncFunc))
                 {
                     try
                     {
@@ -157,7 +176,7 @@ namespace UnityMCP.Editor
             string method = request["method"]?.ToString();
             if (method == null) return CreateErrorResponse(id, -32600, "Method missing");
 
-            if (_asyncMethods.TryGetValue(method, out var asyncFunc))
+            if (_published.Async.TryGetValue(method, out var asyncFunc))
             {
                 if (_isMainThread)
                 {
@@ -286,12 +305,13 @@ namespace UnityMCP.Editor
             Exception failure = null;
             try
             {
-                if (_methods.TryGetValue(method, out var func))
+                MethodTables tables = _published;
+                if (tables.Sync.TryGetValue(method, out var func))
                 {
                     return func(p);
                 }
 
-                if (method != null && _asyncMethods.ContainsKey(method))
+                if (method != null && tables.Async.ContainsKey(method))
                     throw new Exception($"'{method}' is asynchronous and cannot run inside batch_execute or a synchronous dispatch. Call it directly.");
 
                 throw new Exception($"Method not found: {method}");

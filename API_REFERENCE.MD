@@ -24,6 +24,7 @@ Schema compatibility notes:
 
 - `unity_write_and_compile` is the supported code-edit macro. Older references to `unity_apply_code_change` are stale and should be replaced.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- `update_component` and `update_scriptable_object` count a property in `updated_count` only when its value is stored completely. Every other property is in `errors` as `{field, error}` and keeps its old value; the text says what the field needs. An object reference takes an `instance_id` as a number, an asset path, `{instance_id}`, `{guid, file_id}`, or `null` to clear it. `create_hierarchy` lists such values in `errors` as `{object, component, field, error}` and answers `Partial`.
 - A text that looks like a date is not changed: `2026-12-24T15:02:11Z` stays this text in names, values, searches and ids. Only an `invoke_method` parameter of a C# date type reads it as a date.
 - `create_scene` accepts optional `path` and `open_if_exists`, so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path` for visible non-origin object creation.
@@ -168,7 +169,7 @@ Schema compatibility notes:
 
 ### Screenshot results
 
-`capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`.
+`capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`. `capture_game_view_screenshot` is deprecated: use the action `look`, or `nexus.capture_game_view`.
 
 Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` (and their `nexus_*` aliases) share one handler and description per command. Each returns the same envelope on Legacy HTTP and, when `com.unity.pipeline` is installed, from the optional Pipeline `[CliCommand]`. Those CLI parameters use the same name, description, order, and default as the canonical descriptor. `list_tools` still publishes type and description only.
 
@@ -176,7 +177,7 @@ Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`,
 {"ok": true, "data": {}, "error": null, "meta": {"ms": 0, "mode": "legacy", "gen": 1, "request_id": null}}
 ```
 
-`data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
+`data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. `is_playing` is the mode at the time of the picture. `may_be_stale: true` appears only if the picture may show an old state. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
 
 ### Asset impact (`nexus.asset_impact`)
 
@@ -213,7 +214,7 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 
 The MCP bridge is the recommended AI-client surface. It exposes 14 tools and two static read-only resources through `resources/list` and `resources/read`.
 
-A tool result is one text block with compact JSON: no spaces after commas and colons, and letters outside ASCII as they are. Parse it; do not search it for text with spaces. A failed call has `error.code`, `error.message` and, if the server gave more facts, `error.data`. The C# stack trace is left out; the raw HTTP answer has it in `error.data.stackTrace`, and so does the bridge in command line mode.
+A tool result is one text block with compact JSON: no spaces after commas and colons, and letters outside ASCII as they are. Only a picture comes as an image block of its own. Parse it; do not search it for text with spaces. A failed call has `error.code`, `error.message` and, if the server gave more facts, `error.data`. The C# stack trace is left out; the raw HTTP answer has it in `error.data.stackTrace`, and so does the bridge in command line mode.
 
 ### `unity_scene_manager`
 Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`, `save_scene`, `list_scenes`.
@@ -247,7 +248,9 @@ Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantia
 `create_material` passes through `path`, `base_color` / `color`, and `emission_color`.
 
 ### `unity_editor_controller`
-Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`.
+Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`, `look`.
+
+`look` returns a picture of the Game view as an MCP image block, plus its size, `source` and `is_playing`. `instance_id` (an id or a scene path such as `Canvas/Shop/Buy`) crops the picture to one object. `max_dimension` is the long edge, default 768, at most 1568. It works while another app is in front, in Edit Mode and in Play Mode. If Unity cannot give a current picture (Edit Mode, another app in front, and no single main camera), `look` returns an error instead of an old picture. From the command line it writes a file and returns `file_path`.
 
 `read_logs` returns the newest `count` entries (default 100), newest first. `filter` narrows them before `count` is applied. Exactly `error`, `exception`, `warning` or `log` (any case) selects this type; the types are separate, so `error` does not include exceptions. Any other text selects entries whose message or stack trace contains it; it is case-sensitive and not a regular expression. If nothing matches, `hint` explains the filter. Only entries since the last script reload are kept, at most the newest 5,000. The raw method has `filter_type` and `search_text` for the same.
 
@@ -267,6 +270,8 @@ Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
 
 ### `unity_playerprefs_manager`
 Actions: `get`, `set`, `delete`, `list`.
+
+`set` takes `key` and `value`, or `values` with 1 to 50 entries: `{"Level": 5, "Volume": 0.5, "Name": "Ann"}`. With `values`, whole numbers are stored as int, decimal numbers as float, text as string; the answer lists the stored type of each key under `written`. With `key` and `value`, everything is stored as text unless `type` is given. If the game reads a float and the value is whole, pass `type: "float"`, which is then valid for all entries. `delete` takes `key`, or `keys` with 1 to 50 names; `all` is not allowed there. A bad entry is reported before anything is written. If single keys fail in Unity, `status` is `Partial` or `Failed`, and `failed` names them. A missing `key` or `value`, or `null`, is an error, also in the raw methods.
 
 Deleting every PlayerPrefs entry requires `action: "delete"`, `key: "all"`, and `confirm: true`; this operation is not undoable.
 

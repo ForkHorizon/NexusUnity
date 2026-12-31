@@ -1,9 +1,11 @@
 // Acquires presented Game View pixels into a Nexus-owned render texture.
+using System;
 using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using UnityEngine.UIElements;
 
 namespace UnityMCP.Editor.Capture
 {
@@ -41,6 +43,64 @@ namespace UnityMCP.Editor.Capture
             var rt = GameViewRtField.GetValue(gameView) as RenderTexture;
             if (rt == null || !rt.IsCreated() || rt.width <= 0 || rt.height <= 0) return null;
             return rt;
+        }
+
+        /// <summary>In Edit Mode Unity does not redraw the Game View while another app is in front.</summary>
+        internal static bool MayBeStale(bool isPlaying, bool editorActive, bool cameraRouteUsed)
+        {
+            return !isPlaying && !editorActive && !cameraRouteUsed;
+        }
+
+        /// <summary>True only if the window says that it shows Display 1. A window without the property counts as "no".</summary>
+        internal static bool ShowsFirstDisplay(EditorWindow gameView)
+        {
+            return gameView.GetType().GetProperty("targetDisplay")?.GetValue(gameView) is int display && display == 0;
+        }
+
+        /// <summary>
+        /// Renders the main camera once into a temporary texture of the Game View's size, so that the next repaint shows the
+        /// current state. Returns false, and leaves the picture to the caller's mark, if anything else draws to the screen.
+        /// </summary>
+        internal static bool TryRenderMainCamera(int width, int height)
+        {
+            Camera camera = Camera.main;
+            if (camera == null || !IsOnlyScreenSource(camera)) return false;
+
+            RenderTexture previousActive = RenderTexture.active;
+            RenderTexture texture = RenderTexture.GetTemporary(width, height, 24);
+            try
+            {
+                camera.targetTexture = texture;
+                // Never set camera.aspect here: that switches off the automatic aspect ratio of the user's camera.
+                camera.Render();
+                return true;
+            }
+            catch (Exception)
+            {
+                // The caller marks the picture as possibly old, which is all that a failed render means here.
+                return false;
+            }
+            finally
+            {
+                if (camera != null) camera.targetTexture = null;
+                RenderTexture.active = previousActive;
+                RenderTexture.ReleaseTemporary(texture);
+            }
+        }
+
+        private static bool IsOnlyScreenSource(Camera main)
+        {
+            if (main.targetTexture != null || main.targetDisplay != 0) return false;
+            if (Camera.allCameras.Any(other => other != main && other.targetTexture == null)) return false;
+            return !Resources.FindObjectsOfTypeAll<UIDocument>().Any(DrawsToTheScreen);
+        }
+
+        private static bool DrawsToTheScreen(UIDocument document)
+        {
+            return document.isActiveAndEnabled
+                && document.gameObject.scene.IsValid()
+                && document.panelSettings != null
+                && document.panelSettings.targetTexture == null;
         }
 
         internal static Vector2Int ResolveOutputSize(int sourceWidth, int sourceHeight, CaptureRequest request)
