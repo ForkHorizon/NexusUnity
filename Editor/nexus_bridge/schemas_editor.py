@@ -116,6 +116,20 @@ EDITOR_CONTROLLER_TOOL: JsonObject = {
                 "properties": {"action": {"const": "reset_tool_usage_stats"}},
                 "required": ["action"],
             },
+            {
+                "description": (
+                    "See the game: an image of the Game view, or of one object in it. Use it to check any visual change"
+                ),
+                "properties": {
+                    "action": {"const": "look"},
+                    "instance_id": {
+                        "type": ["integer", "string"],
+                        "description": "Id, or scene path (Canvas/Shop/Buy)",
+                    },
+                    "max_dimension": {"type": "integer", "description": "Long edge, default 768"},
+                },
+                "required": ["action"],
+            },
         ],
     },
 }
