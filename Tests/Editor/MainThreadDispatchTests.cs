@@ -78,14 +78,16 @@ namespace UnityMCP.Editor.Tests
                 return "late";
             };
 
-            MCPServerMethods.MainThreadWaitMs = 200;
+            // Long enough that a stall of this thread before the first pump does not end the wait of a queued call.
+            MCPServerMethods.MainThreadWaitMs = 2000;
             Task<string> client = Task.Run(() => MCPServerMethods.ProcessJsonRpc(Request(ProbeMethod)));
             client.ContinueWith(_ => answered.Set(), TaskScheduler.Default);
             Pump(client);
 
             Assert.IsTrue(answeredWhileRunning, "The answer must come while the method still runs.");
+            string seconds = System.Text.RegularExpressions.Regex.Match(client.Result, "running for ([1-5]) s ").Groups[1].Value;
             AssertTimeout(client.Result, "unknown", false,
-                "'" + ProbeMethod + "' has been running for 1 s and is STILL RUNNING. Do not send it again; it may still be applied. "
+                "'" + ProbeMethod + "' has been running for " + seconds + " s and is STILL RUNNING. Do not send it again; it may still be applied. "
                 + "Call unity_editor_controller(action=\"get_server_status\") until mainThreadResponsive is true, then read the target back.");
             MCPServer.HandleMainThreadQueue();
             Assert.AreEqual(1, runs);
@@ -156,7 +158,7 @@ namespace UnityMCP.Editor.Tests
             const int rounds = 5000;
             const int limitMs = 5000;
             PendingCall call = null;
-            bool hasAnswer = false, inTime = true;
+            bool hasAnswer = false, toldStarted = false, inTime = true;
             using var barrier = new Barrier(2);
             Task caller = Task.Factory.StartNew(() =>
             {
@@ -165,6 +167,7 @@ namespace UnityMCP.Editor.Tests
                     if (!barrier.SignalAndWait(limitMs)) return;
                     Thread.SpinWait(i / 40 % 40);
                     hasAnswer = call.Wait();
+                    toldStarted = call.WasStarted; // Read at once, as the real caller does: this decides what it is told.
                     if (!barrier.SignalAndWait(limitMs)) return;
                 }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -178,8 +181,8 @@ namespace UnityMCP.Editor.Tests
                 call.Run();
                 inTime = inTime && barrier.SignalAndWait(limitMs);
 
-                int expected = hasAnswer || call.WasStarted ? 1 : 0;
-                Assert.AreEqual(expected, runs, $"Round {i}: answer {hasAnswer}, started {call.WasStarted}");
+                int expected = hasAnswer || toldStarted ? 1 : 0;
+                Assert.AreEqual(expected, runs, $"Round {i}: answer {hasAnswer}, told started {toldStarted}");
                 if (hasAnswer) Assert.AreEqual(1, (int)call.Result, $"Round {i}: the result was lost.");
             }
 
