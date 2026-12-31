@@ -237,7 +237,8 @@ namespace UnityMCP.Editor
         /// <summary>Refuses a file that cannot take the change, and takes in an edit that was made to it outside Unity.</summary>
         private static void PrepareAssetFile(ScriptableObject so, string path)
         {
-            if (AssetDatabase.IsForeignAsset(so))
+            // A prefab counts as foreign, but its file is where Unity stores the objects inside it.
+            if (AssetDatabase.IsForeignAsset(so) && !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
                 throw new Exception($"'{path}' is imported from a source file; a change to the asset would be lost at the next import. Edit the source file.");
             string file = FileUtil.GetPhysicalPath(path);
             if (!File.Exists(file)) throw new Exception($"The file of '{path}' is gone from the disk. Refresh the project and look again.");
@@ -252,9 +253,27 @@ namespace UnityMCP.Editor
         {
             changed.ApplyModifiedProperties();
             if (string.IsNullOrEmpty(path)) return;
+
+            string file = FileUtil.GetPhysicalPath(path);
+            if (SaveReachesFile(so, file)) return;
+            // On a disk with coarse file times (up to 2 s) a good save can look like none. Later it cannot.
+            if (!EditorUtility.IsDirty(so))
+            {
+                System.Threading.Thread.Sleep(2100);
+                if (SaveReachesFile(so, file)) return;
+            }
+            EditorUtility.SetDirty(so);
+            throw new Exception("Unity did not write the file. The new values are in memory and count as unsaved, so the next save of the project "
+                + "tries to write them. The Console may say why; after that is solved, call update again.");
+        }
+
+        /// <summary>Saves the object. Unity clears the dirty mark also when it could not write, so only a new file time proves the save.</summary>
+        private static bool SaveReachesFile(ScriptableObject so, string file)
+        {
+            DateTime before = File.GetLastWriteTimeUtc(file);
             EditorUtility.SetDirty(so);
             AssetDatabase.SaveAssetIfDirty(so);
-            if (EditorUtility.IsDirty(so)) throw new Exception("Unity did not write the file");
+            return !EditorUtility.IsDirty(so) && File.Exists(file) && File.GetLastWriteTimeUtc(file) != before;
         }
 
         private static JToken CreateScriptableObjectAsset(JToken p)
