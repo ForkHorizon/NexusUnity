@@ -24,6 +24,7 @@ Schema compatibility notes:
 
 - `unity_write_and_compile` is the supported code-edit macro. Older references to `unity_apply_code_change` are stale and should be replaced.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- `update_component` and `update_scriptable_object` count a property in `updated_count` only when its value is stored completely. Every other property is in `errors` as `{field, error}` and keeps its old value; the text says what the field needs. An object reference takes an `instance_id` as a number, an asset path, `{instance_id}`, `{guid, file_id}`, or `null` to clear it. `create_hierarchy` lists such values in `errors` as `{object, component, field, error}` and answers `Partial`.
 - A text that looks like a date is not changed: `2026-12-24T15:02:11Z` stays this text in names, values, searches and ids. Only an `invoke_method` parameter of a C# date type reads it as a date.
 - `create_scene` accepts optional `path` and `open_if_exists`, so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path` for visible non-origin object creation.
