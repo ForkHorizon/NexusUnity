@@ -10,18 +10,30 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_editor_controller` has the action `look`: a picture of the Game view, or of one object in it (`instance_id` takes an id or a scene path), as an MCP image. It works in Edit Mode and Play Mode while another app is in front. If only an old picture is possible, it returns an error instead. With an older package the bridge cannot recognise an old picture: update both.
 - `nexus.capture_game_view` returns `is_playing`, and `may_be_stale: true` when the picture may show an old state.
 - `unity_playerprefs_manager` writes up to 50 values in one call (`set` with `values`) and deletes up to 50 keys in one call (`delete` with `keys`). Each value keeps its type; the answer names the stored type and any key that failed.
+- `unity_asset_manager` has the actions `read` and `update` for `ScriptableObject` assets by path. `update` sets many fields in one call, also nested ones such as `levels.Array.data[1].stones`.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
 - `update_component`, `update_scriptable_object` and `create_hierarchy`: a value that cannot be written is now an entry in `errors` that says what the field needs. Before, it was skipped and counted as updated. This covers types without a converter (quaternion, `Vector2Int`, `LayerMask`, animation curves and others), colours as objects, unknown enum names, enum numbers outside the list, wrong or unknown keys in vectors, `Rect`, `Bounds` and nested objects, and a single value for an array. Two values that were stored before are refused too: JSON `true` for an enum with a member named `True` (send the text `"True"`), and a list of `null` for a `[SerializeReference]` list.
 - `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
+- `set_property` without a `value` is an error. `edit_prefab_asset` no longer saves the prefab when no property was updated, and it is an error when Unity could not save it.
+- `set_property` and `edit_prefab_asset` refuse a raw number that the field cannot hold (`'<path>' cannot hold the number N.`); before, it was cut, or the call answered `Success` and stored nothing.
+- `set_property` with the id of a component together with `component_name` is now an error (`Component not found`); before, the name was ignored.
+- `set_property` without `component_name` and `edit_prefab_asset` refuse a reference from a saved file to an object of a scene or to one that was never saved. Unity would store null.
+- `update_scriptable_object` and `patch_scriptable_object` answer `Partial` instead of `Partial Success`, and `Failed` when nothing was updated; then nothing is saved. The answer has the asset `path`. An asset is refused if an importer makes it from a source file, or if its file is missing or write-protected.
+- `refresh_asset_database` (`refresh_assets`, `asset_manager` `refresh`) answers `status: "Refreshing"` in Edit Mode, with a `hint` and without `compiler_errors`, and readiness stays not-ready until the refresh, compile and reload are over. It used to answer `Success` before anything had happened. Call `unity_wait` after it. Inside `batch_execute` the refresh now runs after the whole batch.
+- `refresh_asset_database` returns `scenes` when the file of an open scene was changed outside Unity, and `status: "Partial"` when such an edit was not loaded (unsaved changes, or Play Mode). `unity_wait` with `condition: "compilation"`, `unity_write_and_compile` and the raw `is_editor_idle` return `scenes` with the result. A reload stays in the list, also over later refreshes and script reloads, until `unity_wait` or `unity_write_and_compile` has returned it.
+- `is_editor_idle`, `get_server_status.readiness`, `wait_for_editor_idle` and `wait_for_asset_import_idle` return `compile_failed`. `refresh_asset_database` returns it, with a sentence in `hint`, while the code is broken. In Play Mode its status is `Failed` with `code: "compile_errors"` instead of `Error`.
 - A call waits 40 seconds for Unity's main thread instead of 60. The error says what happened: `NOT applied` (never started, safe to send again) or `STILL RUNNING` (do not send again), with `code`, `outcome` and `retryable` in `error.data`. It replaces the text `Timeout waiting for Main Thread`. A call that takes 40 to 60 seconds now ends with `STILL RUNNING` instead of its result; it still finishes in Unity.
 - `unity_write_and_compile` writes no file and returns the timeout error when Unity is too busy to clear the old log entries first. Otherwise it could report the errors of an earlier compile as new ones.
 - The server reads the optional HTTP header `X-Nexus-Timeout-Ms`, the time the client will still wait.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
+
+### Removed
+- The macOS code that raised Unity and gave the focus back: `AppNapBypass.ScheduleActivation`, `ReturnToPreviousApp` and `CacheApplicationPath` (#115, #132). The App Nap bypass itself is unchanged.
 
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
@@ -41,8 +53,23 @@ All notable public changes to Nexus Unity are documented here.
 - Game view pictures taken in Edit Mode while another app was in front showed the state before the last change. If the scene has one screen camera, the main camera, it is now rendered once before the picture is read (about 0.7 s).
 - `set_player_pref` with `"value": null` no longer stores an empty text over the saved value. A missing or null `key` or `value` in `get_player_pref` and `set_player_pref` is now a clear error, and nothing is written (#101).
 - `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
+- `unity_component_manager` `set_property` works for fields of components: `component_name` is no longer dropped, and `value` can be any JSON value (#55). Before, a number or colour sent as text answered `Property updated` and changed nothing.
+- `set_property` and `edit_prefab_asset` use the same converter and the same field names as `update_properties` (#100, #123).
+- When a GameObject does not have the field, the error names the components that have it.
+- After a script reload the server is back on the first editor update instead of the 61st. With Unity in the background it was closed for about 10 seconds in a small test project; now it is about 0.2 seconds.
+- `Stop` between a script reload and the automatic start now cancels that start (#108), and Unity's asset import worker processes no longer initialize Nexus or start a server.
 - The MCP bridge answers every request that has an id, also a malformed one. Before, `arguments` as text, `name: null` or `timeout_seconds: "5"` were only logged, and the client waited until its own timeout. Wrong shapes get `-32602` with the name of the argument, other failures `-32603`, and a line that is not one JSON object `-32600`. Run `Auto Setup` again to update the bridge in your project (#77).
 - `unity_write_and_compile` checks all `files` before it writes the first one. A missing `path` or `content` no longer leaves half of the files written. A call without `files` is now an error.
+- `update_scriptable_object` saves only the asset it changed, no longer every changed asset of the project. It writes the file also when the value is the same, so a renamed field reaches the file. An edit that was made to the file outside Unity is loaded first instead of overwritten.
+- `read_scriptable_object` lists a field that cannot be read in `errors` and answers `Partial` (#96). A field named `type`, `name` or `status` is no longer lost.
+- macOS: with another app in front, `refresh_assets` did not refresh. It raised Unity and said `Success`, so `refresh_assets`, `wait`, `play` ran the old code. The refresh now runs in the background, and neither it nor a script write brings Unity to the front.
+- A refresh no longer passes `ImportAssetOptions.ForceUpdate` (#199).
+- `attach_script` keeps readiness not-ready until the new script is compiled and loaded, like the other script writes.
+- Editing the file of an open scene and refreshing no longer blocks the Editor with Unity's "reload?" dialog. The scene is loaded from disk and its object ids are new; unsaved changes are never discarded.
+- Saving a scene starts a new undo step. Before, a change that put back what the save had just written could leave the scene marked as saved, and loading the scene again lost it.
+- A refresh does not load the file of an open scene that is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes): Unity would show an empty scene, and the next save would destroy the file. The scene stays open and is reported as `reload_failed` with a `reason`. If the file looks cut off, the scene is loaded and the entry has a `warning`.
+- `set_sibling_index` marks the scene as changed and can be undone. Before, the new order was lost when the scene was loaded again.
+- Code that does not compile was reported as good. `unity_wait` with `compilation` now ends with `Failed` and `code: "compile_errors"` instead of `Ready`, `unity_wait` with `editor_idle` adds `compile_failed: true`, and `unity_write_and_compile` is `Failed` even if the log list is empty. Unity's own flag decides, so `clear_logs` no longer hides a broken compile. Run `Auto Setup` again after the update to get the new bridge.
 - A call that was reported as timed out no longer runs later. Before, it stayed in the queue, so an agent that sent it again applied the edit twice (#86). `create_empty` with a position now says that the object exists when only its transform timed out.
 - `run_tests_wait` goes on waiting while Unity's main thread is busy, instead of ending with an error. If Unity is too busy to read the previous results first, it starts no tests and says so; before, it could report the old results as the new ones.
 

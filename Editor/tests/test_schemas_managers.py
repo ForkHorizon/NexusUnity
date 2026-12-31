@@ -81,5 +81,25 @@ class HierarchyManagerSchemaTests(unittest.TestCase):
         )
 
 
+class ComponentManagerSchemaTests(unittest.TestCase):
+    def test_set_property_accepts_component_name_and_any_value_type(self) -> None:
+        variants = _get_tool("unity_component_manager")["inputSchema"]["oneOf"]
+        variant = next(variant for variant in variants if "set_property" in _action_values(variant))
+
+        self.assertEqual({"type": "string"}, variant["properties"]["component_name"])
+        self.assertCountEqual(["action", "instance_id", "property_name", "value"], variant["required"])
+        self.assertNotIn("type", variant["properties"]["value"])
+
+
+class AssetManagerSchemaTests(unittest.TestCase):
+    def test_asset_read_and_update_have_their_own_variants(self) -> None:
+        variants = _get_tool("unity_asset_manager")["inputSchema"]["oneOf"]
+        by_action = {variant["properties"]["action"]["const"]: variant for variant in variants}
+
+        self.assertCountEqual(["action", "path"], by_action["read"]["required"])
+        self.assertCountEqual(["action", "path", "properties"], by_action["update"]["required"])
+        self.assertEqual({"type": "object"}, by_action["update"]["properties"]["properties"])
+
+
 if __name__ == "__main__":
     unittest.main()

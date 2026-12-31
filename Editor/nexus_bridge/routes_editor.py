@@ -13,6 +13,7 @@ from .routes_base import (
     JsonObject,
     JsonRpcResponse,
     _compact,
+    _compile_failed_keys,
     _dispatch,
     _error_data,
     _error_object,
@@ -120,6 +121,20 @@ def _compilation_result(status: str, ready: bool, reason: str, epoch: JsonObject
     }
 
 
+def _scene_report(source: JsonObject) -> JsonObject:
+    """What the refreshes did with open scenes that were changed on disk, ready to be added to an answer."""
+    scenes = source.get("scenes")
+    return {"scenes": scenes} if isinstance(scenes, list) and scenes else {}
+
+
+def _scenes_delivered(answer: JsonRpcResponse) -> JsonRpcResponse:
+    """Tell Unity which scene entries this answer carries, so that it reports each one once. Unity keeps all others."""
+    report = _scene_report(_result_object(answer))
+    if report:
+        _transport.call_unity("is_editor_idle", {"delivered_scenes": report["scenes"]})
+    return answer
+
+
 def _readiness_cycle_finished(
     baseline_compile: int, baseline_reload: int, payload: JsonObject, saw_blocked: bool
 ) -> bool:
@@ -161,8 +176,13 @@ def _wait_for_compilation(timeout: float, start_time: float | None = None) -> Js
             saw_blocked = True
             time.sleep(_READINESS_POLL_SECONDS)
             continue
-        if _readiness_cycle_finished(baseline_compile, baseline_reload, payload, saw_blocked):
-            return _compilation_result("Ready", True, last_reason, epoch, start_time)
+        # Broken code is a finished state: Unity is ready and no reload will come, so no new epoch is needed.
+        broken = _compile_failed_keys(payload)
+        if broken or _readiness_cycle_finished(baseline_compile, baseline_reload, payload, saw_blocked):
+            answer = _compilation_result("Failed" if broken else "Ready", not broken, last_reason, epoch, start_time)
+            answer["result"].update({**broken, "code": "compile_errors"} if broken else {})
+            answer["result"].update(_scene_report(payload))
+            return answer
         saw_blocked = True
         time.sleep(_READINESS_POLL_SECONDS)
     return _compilation_result("Timeout", False, last_reason, last_epoch, start_time)
@@ -218,7 +238,7 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
     time_waited: float = wait_result["time_waited_seconds"]
 
     compiler_errors: list[JsonObject] = []
-    if wait_status == "Ready":
+    if wait_status in ("Ready", "Failed"):
         log_resp = _transport.call_unity("read_logs", {"count": 200})
         log_payload = _result_object(log_resp)
         if log_resp and "result" in log_resp:
@@ -227,13 +247,21 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
                 if entry_type in ["error", "exception", "assert"]:
                     compiler_errors.append(log_entry)
 
-    return {
+    failure: JsonObject = {}
+    if wait_status == "Failed":
+        failure = _compact(
+            {"code": wait_result.get("code"), "hint": None if compiler_errors else wait_result.get("hint")}
+        )
+    answer: JsonRpcResponse = {
         "result": {
             "status": "Failed" if compiler_errors else wait_status,
             "time_waited_seconds": time_waited,
             "compiler_errors": compiler_errors,
+            **failure,
+            **_scene_report(wait_result),
         }
     }
+    return _scenes_delivered(answer)
 
 
 def _call(method: str) -> ActionHandler:
@@ -416,28 +444,27 @@ def _route_editor_controller(args: JsonObject) -> JsonRpcResponse:
     return _invalid_action(action, list(_EDITOR_ACTIONS))
 
 
-def _is_condition_ready(condition: str, target_state: bool) -> bool:
+def _is_condition_ready(condition: str, target_state: bool) -> JsonObject | None:
+    """The answer of Unity that meets the condition; None if it does not, or if there is no answer."""
     if condition == "play_mode":
-        resp = _transport.call_unity("get_editor_state")
-        state = _result_object(resp)
-        return bool(resp and "result" in resp and state.get("is_playing") == target_state)
+        state = _result_object(_transport.call_unity("get_editor_state"))
+        return state if state and state.get("is_playing") == target_state else None
     if condition == "import":
-        resp = _transport.call_unity("is_asset_import_idle")
-        state = _result_object(resp)
-        return bool(resp and "result" in resp and state.get("is_idle"))
+        state = _result_object(_transport.call_unity("is_asset_import_idle"))
+        return state if state.get("is_idle") else None
     if condition == "editor_idle":
-        resp = _transport.call_unity("is_editor_idle")
-        state = _result_object(resp)
-        return bool(resp and "result" in resp and state.get("is_idle"))
-    return False
+        state = _result_object(_transport.call_unity("is_editor_idle"))
+        return state if state.get("is_idle") else None
+    return None
 
 
-def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, target_state: bool) -> str:
+def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, target_state: bool) -> JsonObject:
     while time.time() - start_time < timeout:
-        if _is_condition_ready(condition, target_state):
-            return "Ready"
+        state = _is_condition_ready(condition, target_state)
+        if state is not None:
+            return {"status": "Ready", **_compile_failed_keys(state)}
         time.sleep(1.0)
-    return "Timeout"
+    return {"status": "Timeout"}
 
 
 def _route_wait(args: JsonObject) -> JsonRpcResponse:
@@ -449,9 +476,9 @@ def _route_wait(args: JsonObject) -> JsonRpcResponse:
     start_time: float = time.time()
 
     if condition == "compilation":
-        return _wait_for_compilation(timeout=timeout, start_time=start_time)
+        return _scenes_delivered(_wait_for_compilation(timeout=timeout, start_time=start_time))
     if condition in ("play_mode", "import", "editor_idle"):
         target_state = args.get("state", True)
-        status = _wait_for_condition_loop(condition, timeout, start_time, target_state)
-        return {"result": {"status": status, "time_waited_seconds": round(time.time() - start_time, 2)}}
+        answer = _wait_for_condition_loop(condition, timeout, start_time, target_state)
+        return {"result": {**answer, "time_waited_seconds": round(time.time() - start_time, 2)}}
     return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle"])

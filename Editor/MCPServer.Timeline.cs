@@ -22,6 +22,9 @@ namespace UnityMCP.Editor
         private const string TimelineKey = "MCP_EditorTimeline";
         private const int MaxTimelineEvents = 50;
 
+        // Paths that Unity is writing a scene to. A saved copy has another path than its scene.
+        private static readonly HashSet<string> SavingPaths = new HashSet<string>();
+
         /// <summary>
         /// Represents a Unity Editor lifecycle event persisted in the Nexus diagnostic timeline.
         /// </summary>
@@ -58,11 +61,15 @@ namespace UnityMCP.Editor
             EditorSceneManager.sceneOpened -= OnSceneOpened;
             EditorSceneManager.sceneOpened += OnSceneOpened;
 
+            EditorSceneManager.sceneSaving -= OnSceneSaving;
+            EditorSceneManager.sceneSaving += OnSceneSaving;
+
             EditorSceneManager.sceneSaved -= OnSceneSaved;
             EditorSceneManager.sceneSaved += OnSceneSaved;
 
             // Record domain reload completion
             RecordEvent("domain_reload", "Domain reload finished");
+            MCPServerMethods.RunOnNextUpdate(OpenSceneFiles.RememberNewScenes);
         }
 
         /// <summary>
@@ -124,11 +131,22 @@ namespace UnityMCP.Editor
         private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
         {
             RecordEvent("scene_opened", $"Opened scene: {scene.name} (Mode: {mode})");
+            OpenSceneFiles.Remember(scene);
+        }
+
+        private static void OnSceneSaving(Scene scene, string path)
+        {
+            // Within one undo group Unity compares with the state at its start. A later change that takes the saved one
+            // back would be no change then, and the scene would look saved.
+            Undo.IncrementCurrentGroup();
+            SavingPaths.Remove(scene.path); // left behind by a save that failed
+            SavingPaths.Add(path.Replace('\\', '/'));
         }
 
         private static void OnSceneSaved(Scene scene)
         {
             RecordEvent("scene_saved", $"Saved scene: {scene.name}");
+            if (SavingPaths.Remove(scene.path)) OpenSceneFiles.Remember(scene);
         }
     }
 

@@ -167,7 +167,7 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 - `unity_scene_manager`: create, open, save, and list scenes, including raw-action aliases like `list_scenes`.
 - `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
 - `unity_component_manager`: add, inspect, read single fields, update, and remove components.
-- `unity_asset_manager`: search, import, refresh, and manage prefab assets.
+- `unity_asset_manager`: search, import, refresh, read and update data assets, and manage prefab assets.
 - `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.
 - `capture_game_view_screenshot` and `capture_inspector_screenshot`: structured image data with dimensions, base64 image bytes, and capture duration. Game View defaults to PNG and optionally accepts JPEG, quality, and downscale parameters.
@@ -189,7 +189,8 @@ Version 1.6.2 keeps the public API backward-compatible while tightening schemas 
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.
 - `set_transform` updates position, rotation, and scale.
 - `get_game_object` returns `transform` and compact `components` data for cheap verify-after-write reads.
-- Script writes require `confirm: true` before Unity compilation is triggered, then keep readiness not-ready until a compile that started after that write reloads, a failed compile settles, or the refresh compiles nothing. A write that arrives during an in-flight compile waits for the next compile. On macOS the refresh waits for Editor focus, up to 15 seconds.
+- Script writes require `confirm: true` before Unity compilation is triggered, then keep readiness not-ready until a compile that started after that write reloads, a failed compile settles (with `compile_failed: true`), or the refresh compiles nothing. A write that arrives during an in-flight compile waits for the next compile. The refresh runs in the background; Unity is not brought to the front.
+- When the file of an open scene was changed outside Unity, a refresh loads it without Unity's blocking "reload?" dialog. A scene with unsaved changes is kept and reported as a conflict.
 - Play Mode transitions keep readiness probes busy until Unity finishes entering or exiting Play Mode.
 - `create_material` accepts optional `path`, `base_color` / `color`, and `emission_color` so generated materials can be created inside a chosen project folder and made visibly distinct.
 - `write_file` and `write_files_batch` create missing parent directories after path validation; `.cs` writes require `confirm: true`.

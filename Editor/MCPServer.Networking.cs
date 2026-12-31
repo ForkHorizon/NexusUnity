@@ -81,6 +81,7 @@ namespace UnityMCP.Editor
                 Enqueue(Start);
                 return;
             }
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
 
             lock (_startLock)
             {
@@ -96,7 +97,7 @@ namespace UnityMCP.Editor
 
             ResolvePort();
 
-            EditorPrefs.SetBool(StablePrefsKey, true);
+            AutoStartWanted = true;
             NexusEditorLog.Log(NexusLogCategory.Server, $"[MCP] Attempting to start server on port {_port}...", true);
 
             var token = _cts.Token;
@@ -150,7 +151,7 @@ namespace UnityMCP.Editor
                 MCPServer.Enqueue(Stop);
                 return;
             }
-            EditorPrefs.SetBool(StablePrefsKey, false);
+            AutoStartWanted = false;
             #if UNITY_EDITOR_OSX
             AppNapBypass.Disable();
             #endif

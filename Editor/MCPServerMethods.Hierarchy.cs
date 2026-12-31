@@ -106,16 +106,18 @@ namespace UnityMCP.Editor
             if (p?["instance_id"] == null || p["index"] == null) throw new System.Exception("instance_id and index required");
             var go = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p)) as GameObject;
             if (go == null) throw new System.Exception("Object not found");
-            Undo.RecordObject(go.transform, "Set Sibling Index");
             var indexVal = p["index"];
+            int index;
             if (indexVal.Type == JTokenType.String)
             {
                 string s = indexVal.ToString().ToLower();
-                if (s == "first") go.transform.SetAsFirstSibling();
-                else if (s == "last") go.transform.SetAsLastSibling();
+                if (s == "first") index = 0;
+                else if (s == "last") index = int.MaxValue;
                 else throw new System.Exception("index must be int, 'first', or 'last'");
             }
-            else go.transform.SetSiblingIndex(indexVal.Value<int>());
+            else index = indexVal.Value<int>();
+            // RecordObject does not see a new order, so the scene would look saved.
+            Undo.SetSiblingIndex(go.transform, index, "Set Sibling Index");
             return new JObject { ["status"] = "Success", ["message"] = "OK" };
         }
 
@@ -209,7 +211,14 @@ namespace UnityMCP.Editor
             if (!string.IsNullOrEmpty(directory)) System.IO.Directory.CreateDirectory(directory);
         }
 
-        private static EditorApplication.CallbackFunction _pendingRefreshCallback;
+        // Set by a call of the refresh route; a script write alone saves nothing. A script reload forgets it.
+        private static bool _saveAfterRefresh;
+
+        // True from the moment a refresh is queued until its handler runs.
+        private static bool _refreshWaits;
+
+        /// <summary>Whether Unity compiles right now. Tests replace it, because they cannot start a compile.</summary>
+        internal static Func<bool> IsCompilingNow = () => EditorApplication.isCompiling;
 
         // One-shot update callback. A delayCall does not run while Unity is in the background.
         internal static void RunOnNextUpdate(Action action)
@@ -225,53 +234,55 @@ namespace UnityMCP.Editor
 
         static MCPServerMethods()
         {
-            AssemblyReloadEvents.beforeAssemblyReload += CleanupPendingRefresh;
-            EditorApplication.quitting += CleanupPendingRefresh;
-            if (EditorReadiness.ScriptRefreshQueued)
-                RunOnNextUpdate(TriggerSafeAssetRefresh);
+            AssemblyReloadEvents.beforeAssemblyReload += KeepQueuedRefreshOverReload;
+            if (!EditorReadiness.ScriptRefreshQueued) return;
+            _refreshWaits = true;
+            RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
 
-        private static void CleanupPendingRefresh()
+        // Arms the readiness latch now and refreshes on the next tick, whichever app is in front.
+        internal static void TriggerSafeAssetRefresh()
         {
-            if (_pendingRefreshCallback != null)
-            {
-                EditorApplication.update -= _pendingRefreshCallback;
-                _pendingRefreshCallback = null;
-            }
-        }
-
-        private static void TriggerSafeAssetRefresh()
-        {
-            CleanupPendingRefresh();
             EditorReadiness.ArmScriptWrite();
+            QueueRefresh();
+        }
 
-            #if UNITY_EDITOR_OSX
-            AppNapBypass.ScheduleActivation();
-            #endif
+        private static void QueueRefresh()
+        {
+            _refreshWaits = true;
+            RunOnNextUpdate(RunQueuedRefresh);
+        }
 
-            double startTime = EditorApplication.timeSinceStartup;
-            const double timeoutSeconds = 15.0;
+        // Unity reports the start of a compile late, so the latch can take the compile of an earlier refresh for that
+        // of a write that is still queued, and that reload would open it. Arming again makes it wait for the new one.
+        internal static void KeepQueuedRefreshOverReload()
+        {
+            if (_refreshWaits && EditorReadiness.ScriptRefreshQueued) EditorReadiness.ArmScriptWrite();
+        }
 
-            _pendingRefreshCallback = () =>
+        internal static void RunQueuedRefresh()
+        {
+            _refreshWaits = false;
+            if (!EditorReadiness.ScriptRefreshQueued) return; // an earlier handler refreshed for this one
+            if (IsCompilingNow() && !IsInPlayMode())
             {
-                if (_pendingRefreshCallback == null) return;
-                bool timedOut = EditorApplication.timeSinceStartup - startTime > timeoutSeconds;
-                #if UNITY_EDITOR_OSX
-                if (!timedOut && !UnityEditorInternal.InternalEditorUtility.isApplicationActive)
-                    return;
-                #endif
-                EditorApplication.update -= _pendingRefreshCallback;
-                _pendingRefreshCallback = null;
-                if (timedOut)
-                    NexusEditorLog.Warning(NexusLogCategory.Api, "[MCP] TriggerSafeAssetRefresh focus wait exceeded 15s. Refreshing anyway so the script-write latch is not left stuck.");
+                QueueRefresh();
+                return;
+            }
 
-                EditorReadiness.NotifyRefreshInvoked();
-                AssetDatabase.Refresh();
-                if (EditorReadiness.ScriptRefreshQueued)
-                    RunOnNextUpdate(TriggerSafeAssetRefresh);
-            };
+            // Only a compile that starts after this refresh counts. One seen before it may have failed, so that no
+            // reload comes and the latch never opens, or its reload may still come and would open it too early.
+            EditorReadiness.ArmScriptWrite();
+            JArray scenes = OpenSceneFiles.Refresh(IsInPlayMode(), EditorReadiness.NotifyRefreshInvoked);
+            // Nothing was refreshed, so the latch stays armed and a wanted save stays wanted.
+            if (OpenSceneFiles.IsRefused(scenes)) return;
 
-            EditorApplication.update += _pendingRefreshCallback;
+            bool save = _saveAfterRefresh;
+            _saveAfterRefresh = false;
+            if (save) AssetDatabase.SaveAssets();
+            if (!EditorReadiness.ScriptRefreshQueued) return;
+            _refreshWaits = true;
+            RunOnNextUpdate(TriggerSafeAssetRefresh);
         }
     }
 }

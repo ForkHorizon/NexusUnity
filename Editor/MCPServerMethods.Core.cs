@@ -175,7 +175,7 @@ namespace UnityMCP.Editor
                 SessionState.SetString("MCP_PendingAttach_Script", name);
                 SessionState.SetInt("MCP_PendingAttach_GO", Selection.activeGameObject.GetRawId());
             }
-            AssetDatabase.Refresh();
+            TriggerSafeAssetRefresh();
             return new JObject { ["status"] = "Success", ["message"] = "Script created and compilation triggered" };
         }
 

@@ -10,15 +10,12 @@ namespace UnityMCP.Editor
     /// Disables macOS App Nap for the Unity process while the MCP server is active.
     /// Uses P/Invoke to the Objective-C runtime to call
     /// [NSProcessInfo.processInfo beginActivityWithOptions:reason:].
-    /// Also handles foregrounding Unity for autonomous compilation.
     /// </summary>
     public static class AppNapBypass
     {
         private static IntPtr _activity = IntPtr.Zero;
         private const string SessionKey = "NexusMCP_AppNapActivity";
         private const string PrevAppKey = "NexusMCP_PreviousApp";
-        private const string PathKey = "NexusMCP_ApplicationPath";
-        private static string _cachedApplicationPath;
 
         private static bool _isMainThread => MCPServer.MainThreadId == -1 || System.Threading.Thread.CurrentThread.ManagedThreadId == MCPServer.MainThreadId;
 
@@ -30,8 +27,6 @@ namespace UnityMCP.Editor
                     string stored = SessionState.GetString(SessionKey, "0");
                     if (long.TryParse(stored, out long ptr) && ptr != 0)
                         _activity = new IntPtr(ptr);
-                    
-                    _cachedApplicationPath = SessionState.GetString(PathKey, "");
                 } catch { }
             }
         }
@@ -74,21 +69,6 @@ namespace UnityMCP.Editor
         // NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled
         private const ulong ActivityOptions = 0x00FFFFFF | (1UL << 20);
 
-        public static void CacheApplicationPath()
-        {
-            if (!_isMainThread) return;
-
-            string path = EditorApplication.applicationPath;
-            if (string.IsNullOrEmpty(path)) return;
-
-            int appIdx = path.IndexOf(".app");
-            if (appIdx != -1)
-            {
-                _cachedApplicationPath = path.Substring(0, appIdx + 4);
-                SessionState.SetString(PathKey, _cachedApplicationPath);
-            }
-        }
-
         public static void WakeMainLoop()
         {
             if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
@@ -101,7 +81,6 @@ namespace UnityMCP.Editor
 
             try
             {
-                CacheApplicationPath();
                 IntPtr nsString = CreateNSString("Nexus MCP Server Active");
                 IntPtr processInfo = GetProcessInfo();
                 if (processInfo == IntPtr.Zero || nsString == IntPtr.Zero) return;
@@ -144,60 +123,6 @@ namespace UnityMCP.Editor
                 NexusEditorLog.Warning(NexusLogCategory.Server, $"[MCP] AppNapBypass.Disable failed: {e.Message}");
                 _activity = IntPtr.Zero;
                 if (_isMainThread) SessionState.SetString(SessionKey, "0");
-            }
-        }
-
-        public static void ScheduleActivation()
-        {
-            // Ephemeral background thread mandatory for bypassing Main Thread lockups
-            var t = new System.Threading.Thread(() =>
-            {
-                try {
-                    System.Threading.Thread.Sleep(500);
-                    ActivateEditor();
-                } catch (Exception e) {
-                    NexusEditorLog.Warning(NexusLogCategory.Server, $"[MCP] Focus-steal background thread error: {e.Message}");
-                }
-            });
-            t.IsBackground = true;
-            t.Start();
-        }
-
-        private static void ActivateEditor()
-        {
-            try
-            {
-                // Capture current frontmost app
-                var getProc = new System.Diagnostics.Process();
-                getProc.StartInfo.FileName = "osascript";
-                getProc.StartInfo.Arguments = "-e 'tell app \"System Events\" to get name of first process whose frontmost is true'";
-                getProc.StartInfo.UseShellExecute = false;
-                getProc.StartInfo.RedirectStandardOutput = true;
-                getProc.StartInfo.CreateNoWindow = true;
-                getProc.Start();
-                string frontApp = getProc.StandardOutput.ReadToEnd().Trim();
-                getProc.WaitForExit(2000);
-
-                if (!string.IsNullOrEmpty(frontApp) && frontApp != "Unity")
-                {
-                    MCPServer.Enqueue(() => {
-                        SessionState.SetString(PrevAppKey, frontApp);
-                    });
-                }
-
-                // Force foregrounding via LaunchServices
-                var actProc = new System.Diagnostics.Process();
-                actProc.StartInfo.FileName = "open";
-                actProc.StartInfo.Arguments = $"-a \"{_cachedApplicationPath}\"";
-                actProc.StartInfo.UseShellExecute = false;
-                actProc.StartInfo.CreateNoWindow = true;
-                actProc.Start();
-                
-                NexusEditorLog.Log(NexusLogCategory.Server, $"[MCP] Focus bypass: Sent 'open -a' for {_cachedApplicationPath}");
-            }
-            catch (Exception e)
-            {
-                NexusEditorLog.Warning(NexusLogCategory.Server, $"[MCP] ActivateEditor failed: {e.Message}");
             }
         }
 
