@@ -114,6 +114,20 @@ def _compilation_result(status: str, ready: bool, reason: str, epoch: JsonObject
     }
 
 
+def _scene_report(source: JsonObject) -> JsonObject:
+    """What the refreshes did with open scenes that were changed on disk, ready to be added to an answer."""
+    scenes = source.get("scenes")
+    return {"scenes": scenes} if isinstance(scenes, list) and scenes else {}
+
+
+def _scenes_delivered(answer: JsonRpcResponse) -> JsonRpcResponse:
+    """Tell Unity which scene entries this answer carries, so that it reports each one once. Unity keeps all others."""
+    report = _scene_report(_result_object(answer))
+    if report:
+        _transport.call_unity("is_editor_idle", {"delivered_scenes": report["scenes"]})
+    return answer
+
+
 def _readiness_cycle_finished(
     baseline_compile: int, baseline_reload: int, payload: JsonObject, saw_blocked: bool
 ) -> bool:
@@ -156,7 +170,9 @@ def _wait_for_compilation(timeout: float, start_time: float | None = None) -> Js
             time.sleep(_READINESS_POLL_SECONDS)
             continue
         if _readiness_cycle_finished(baseline_compile, baseline_reload, payload, saw_blocked):
-            return _compilation_result("Ready", True, last_reason, epoch, start_time)
+            answer = _compilation_result("Ready", True, last_reason, epoch, start_time)
+            answer["result"].update(_scene_report(payload))
+            return answer
         saw_blocked = True
         time.sleep(_READINESS_POLL_SECONDS)
     return _compilation_result("Timeout", False, last_reason, last_epoch, start_time)
@@ -218,13 +234,15 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
                 if entry_type in ["error", "exception", "assert"]:
                     compiler_errors.append(log_entry)
 
-    return {
+    answer: JsonRpcResponse = {
         "result": {
             "status": "Failed" if compiler_errors else wait_status,
             "time_waited_seconds": time_waited,
             "compiler_errors": compiler_errors,
+            **_scene_report(wait_result),
         }
     }
+    return _scenes_delivered(answer)
 
 
 def _call(method: str) -> ActionHandler:
@@ -440,7 +458,7 @@ def _route_wait(args: JsonObject) -> JsonRpcResponse:
     start_time: float = time.time()
 
     if condition == "compilation":
-        return _wait_for_compilation(timeout=timeout, start_time=start_time)
+        return _scenes_delivered(_wait_for_compilation(timeout=timeout, start_time=start_time))
     if condition in ("play_mode", "import", "editor_idle"):
         target_state = args.get("state", True)
         status = _wait_for_condition_loop(condition, timeout, start_time, target_state)

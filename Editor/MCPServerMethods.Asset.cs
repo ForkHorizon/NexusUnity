@@ -146,7 +146,7 @@ namespace UnityMCP.Editor
         private static JToken RefreshAssetDatabase(JToken p) => RefreshAssets(IsInPlayMode());
 
         // Also true while Play Mode is paused, starts or stops.
-        private static bool IsInPlayMode() =>
+        internal static bool IsInPlayMode() =>
             EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode;
 
         // On macOS only if Unity is in front. Read at the call, not when the refresh runs.
@@ -162,12 +162,17 @@ namespace UnityMCP.Editor
         internal static JObject RefreshAssets(bool isPlaying)
         {
             EditorReadiness.PublishFromEditor();
+            JArray scenes = OpenSceneFiles.Report(isPlaying);
+            if (OpenSceneFiles.IsRefused(scenes))
+                return OpenSceneFiles.AddTo(
+                    new JObject { ["status"] = "Failed", ["is_compiling"] = EditorApplication.isCompiling, ["is_updating"] = false }, scenes);
+
             if (!isPlaying && EditorReadiness.ScriptRefreshQueued)
             {
                 _saveAfterRefresh |= SavesAfterRefresh();
                 // Harmless if the first handler still waits, and it helps if that one was lost.
                 QueueRefresh();
-                return RefreshingAnswer();
+                return RefreshingAnswer(scenes);
             }
 
             EditorReadiness.Snapshot readiness = EditorReadiness.Published;
@@ -185,34 +190,34 @@ namespace UnityMCP.Editor
 
             _saveAfterRefresh = SavesAfterRefresh();
             TriggerSafeAssetRefresh();
-            return RefreshingAnswer();
+            return RefreshingAnswer(scenes);
         }
 
-        private static JObject RefreshingAnswer() => new JObject
+        private static JObject RefreshingAnswer(JArray scenes) => OpenSceneFiles.AddTo(new JObject
         {
             ["status"] = "Refreshing",
             ["is_compiling"] = EditorApplication.isCompiling,
             ["is_updating"] = true,
             ["hint"] = "The refresh runs on the next editor update and may compile scripts. Call unity_wait(condition=\"compilation\"), then unity_editor_controller(action=\"read_logs\") to see compile errors."
-        };
+        }, scenes);
 
         private static JObject RefreshInPlayMode()
         {
             bool save = SavesAfterRefresh();
-            AssetDatabase.Refresh();
+            JArray scenes = OpenSceneFiles.Refresh(true);
             if (save) AssetDatabase.SaveAssets();
 
             // Check for immediate compiler errors in the log
             var logs = MCPServer.GetLogs(20, "Error", "");
             var compilerErrors = logs.Where(l => l.Message.Contains("error CS")).Select(l => l.Message).ToList();
 
-            return new JObject
+            return OpenSceneFiles.AddTo(new JObject
             {
                 ["status"] = compilerErrors.Count > 0 ? "Error" : (EditorApplication.isCompiling ? "Compiling" : "Success"),
                 ["is_compiling"] = EditorApplication.isCompiling,
                 ["is_updating"] = EditorApplication.isUpdating,
                 ["compiler_errors"] = new JArray(compilerErrors)
-            };
+            }, scenes);
         }
 
         private static JToken ImportAsset(JToken p)

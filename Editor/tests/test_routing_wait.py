@@ -102,6 +102,80 @@ class WaitForCompilationTests(unittest.TestCase):
         self.assertEqual(expected_response, response)
         mock_wait_for_compilation.assert_called_once_with(timeout=12.0, start_time=55.0)
 
+    def test_wait_passes_the_scene_report_on(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        poll = _idle("already_ready", 1, 1)
+        poll["result"]["scenes"] = scenes
+        response, _mock_call_unity = self._run([poll])
+        self.assertEqual("Ready", response["result"]["status"])
+        self.assertEqual(scenes, response["result"].get("scenes"))
+
+        response, _mock_call_unity = self._run([_idle("already_ready", 1, 1)])
+        self.assertNotIn("scenes", response["result"])
+
+        poll["result"].update(ready=False, reason="script_write")
+        response, _mock_call_unity = self._run([poll, poll, poll], timeout=0.3)
+        self.assertEqual("Timeout", response["result"]["status"])
+        self.assertNotIn("scenes", response["result"], "the list could be the one of an older refresh")
+
+    def test_write_and_compile_passes_the_scene_report_on(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "conflict", "reason": "unsaved_scene"}]
+        args = {"files": [{"path": "Assets/Probe.cs", "content": "// probe"}]}
+        for report in (scenes, None):
+            poll = _idle("already_ready", 1, 1)
+            if report:
+                poll["result"]["scenes"] = report
+            answers = {"is_editor_idle": poll, "read_logs": {"result": {"logs": []}}}
+            with patch(
+                "nexus_bridge._transport.call_unity",
+                side_effect=lambda method, _params=None, known=answers: known.get(method, {"result": {}}),
+            ):
+                result = routing.route_tool("write_and_compile", args)["result"]
+            self.assertEqual("Ready", result["status"])
+            self.assertEqual(report, result.get("scenes"))
+
+    def _delivered(self, tool: str, args: dict[str, Any], poll: dict[str, Any]) -> tuple[dict[str, Any], list[Any]]:
+        """Call the tool; return its result and the scene lists that the bridge named as delivered."""
+        calls: list[Any] = []
+
+        def answer(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            if method != "is_editor_idle":
+                return {"result": {"logs": []}}
+            if params:
+                calls.append(params["delivered_scenes"])
+            return poll
+
+        clock = _Clock()
+        with (
+            patch("nexus_bridge._transport.call_unity", side_effect=answer),
+            patch("nexus_bridge.routes_editor.time.time", clock.time),
+            patch("nexus_bridge.routes_editor.time.sleep", clock.sleep),
+        ):
+            return routing.route_tool(tool, args)["result"], calls
+
+    def test_an_answer_with_scenes_tells_unity_that_they_are_delivered(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        poll = _idle("already_ready", 1, 1)
+        poll["result"]["scenes"] = scenes
+        files = {"files": [{"path": "Assets/Probe.cs", "content": "// probe"}]}
+        for tool, args in (("wait", {"condition": "compilation"}), ("write_and_compile", files)):
+            with self.subTest(tool=tool):
+                result, delivered = self._delivered(tool, args, poll)
+                self.assertEqual(scenes, result.get("scenes"))
+                self.assertEqual([scenes], delivered)
+
+    def test_an_answer_without_scenes_leaves_them_for_the_next_one(self) -> None:
+        blocked = _idle("script_write", 1, 1, ready=False)
+        blocked["result"]["scenes"] = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        idle = _idle("already_ready", 1, 1)
+        idle["result"]["scenes"] = blocked["result"]["scenes"]
+        for condition, poll in (("compilation", blocked), ("editor_idle", idle)):
+            with self.subTest(condition=condition):
+                args = {"condition": condition, "timeout_seconds": 1}
+                result, delivered = self._delivered("wait", args, poll)
+                self.assertNotIn("scenes", result)
+                self.assertEqual([], delivered)
+
 
 class UiAutomationRoutingTests(unittest.TestCase):
     def test_ui_automation_routes_hierarchy_traversal_caps(self) -> None:

@@ -23,6 +23,7 @@ All notable public changes to Nexus Unity are documented here.
 - `set_property` without `component_name` and `edit_prefab_asset` refuse a reference from a saved file to an object of a scene or to one that was never saved. Unity would store null.
 - `update_scriptable_object` and `patch_scriptable_object` answer `Partial` instead of `Partial Success`, and `Failed` when nothing was updated; then nothing is saved. The answer has the asset `path`. An asset is refused if an importer makes it from a source file, or if its file is missing or write-protected.
 - `refresh_asset_database` (`refresh_assets`, `asset_manager` `refresh`) answers `status: "Refreshing"` in Edit Mode, with a `hint` and without `compiler_errors`, and readiness stays not-ready until the refresh, compile and reload are over. It used to answer `Success` before anything had happened. Call `unity_wait` after it. Inside `batch_execute` the refresh now runs after the whole batch.
+- `refresh_asset_database` returns `scenes` when the file of an open scene was changed outside Unity, and `status: "Partial"` when such an edit was not loaded (unsaved changes, or Play Mode). `unity_wait` with `condition: "compilation"`, `unity_write_and_compile` and the raw `is_editor_idle` return `scenes` with the result. A reload stays in the list, also over later refreshes and script reloads, until `unity_wait` or `unity_write_and_compile` has returned it.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
@@ -60,6 +61,10 @@ All notable public changes to Nexus Unity are documented here.
 - macOS: with another app in front, `refresh_assets` did not refresh. It raised Unity and said `Success`, so `refresh_assets`, `wait`, `play` ran the old code. The refresh now runs in the background, and neither it nor a script write brings Unity to the front.
 - A refresh no longer passes `ImportAssetOptions.ForceUpdate` (#199).
 - `attach_script` keeps readiness not-ready until the new script is compiled and loaded, like the other script writes.
+- Editing the file of an open scene and refreshing no longer blocks the Editor with Unity's "reload?" dialog. The scene is loaded from disk and its object ids are new; unsaved changes are never discarded.
+- Saving a scene starts a new undo step. Before, a change that put back what the save had just written could leave the scene marked as saved, and loading the scene again lost it.
+- A refresh does not load the file of an open scene that is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes): Unity would show an empty scene, and the next save would destroy the file. The scene stays open and is reported as `reload_failed` with a `reason`. If the file looks cut off, the scene is loaded and the entry has a `warning`.
+- `set_sibling_index` marks the scene as changed and can be undone. Before, the new order was lost when the scene was loaded again.
 
 ## [1.7.0] - 2026-12-30
 

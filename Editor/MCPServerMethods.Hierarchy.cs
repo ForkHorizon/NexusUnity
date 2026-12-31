@@ -106,16 +106,18 @@ namespace UnityMCP.Editor
             if (p?["instance_id"] == null || p["index"] == null) throw new System.Exception("instance_id and index required");
             var go = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p)) as GameObject;
             if (go == null) throw new System.Exception("Object not found");
-            Undo.RecordObject(go.transform, "Set Sibling Index");
             var indexVal = p["index"];
+            int index;
             if (indexVal.Type == JTokenType.String)
             {
                 string s = indexVal.ToString().ToLower();
-                if (s == "first") go.transform.SetAsFirstSibling();
-                else if (s == "last") go.transform.SetAsLastSibling();
+                if (s == "first") index = 0;
+                else if (s == "last") index = int.MaxValue;
                 else throw new System.Exception("index must be int, 'first', or 'last'");
             }
-            else go.transform.SetSiblingIndex(indexVal.Value<int>());
+            else index = indexVal.Value<int>();
+            // RecordObject does not see a new order, so the scene would look saved.
+            Undo.SetSiblingIndex(go.transform, index, "Set Sibling Index");
             return new JObject { ["status"] = "Success", ["message"] = "OK" };
         }
 
@@ -268,13 +270,15 @@ namespace UnityMCP.Editor
                 return;
             }
 
-            bool save = _saveAfterRefresh;
-            _saveAfterRefresh = false;
             // Only a compile that starts after this refresh counts. One seen before it may have failed, so that no
             // reload comes and the latch never opens, or its reload may still come and would open it too early.
             EditorReadiness.ArmScriptWrite();
-            EditorReadiness.NotifyRefreshInvoked();
-            AssetDatabase.Refresh();
+            JArray scenes = OpenSceneFiles.Refresh(IsInPlayMode(), EditorReadiness.NotifyRefreshInvoked);
+            // Nothing was refreshed, so the latch stays armed and a wanted save stays wanted.
+            if (OpenSceneFiles.IsRefused(scenes)) return;
+
+            bool save = _saveAfterRefresh;
+            _saveAfterRefresh = false;
             if (save) AssetDatabase.SaveAssets();
             if (!EditorReadiness.ScriptRefreshQueued) return;
             _refreshWaits = true;
