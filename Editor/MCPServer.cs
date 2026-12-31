@@ -123,7 +123,6 @@ namespace UnityMCP.Editor
 
             SyncRunInBackgroundAfterLoad();
             #if UNITY_EDITOR_OSX
-            AppNapBypass.CacheApplicationPath();
             AppNapBypass.Enable();
             #endif
             MCPServerMethods.Init();

@@ -452,6 +452,13 @@ namespace UnityMCP.Editor.Tests
             StringAssert.DoesNotContain("AssetDatabase.Refresh()", source);
         }
 
+        [Test]
+        public void NothingInThePackage_RaisesUnity()
+        {
+            foreach (string name in new[] { "ScheduleActivation", "ActivateEditor", "CacheApplicationPath", "osascript" })
+                AssertNoEditorSourceContains(name);
+        }
+
         static void ImportProbeFile()
         {
             File.WriteAllText(ProbePath, "probe");
