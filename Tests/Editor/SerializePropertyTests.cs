@@ -321,6 +321,71 @@ namespace UnityMCP.Editor.Tests
             }
         }
 
+        [Test]
+        public void TreeWithHiddenParents_NamesTheParentOfEveryChild()
+        {
+            var root = new TreeNode { id = "r" };
+            root.children.Add(new TreeNode { id = "k1", parent = root });
+            root.children.Add(new TreeNode { id = "k2", parent = root });
+
+            AssertCircle(root, @"{ 'id': 'r', 'parent': null, 'children': [
+                { 'id': 'k1', 'children': [], 'parent': { '_same_as': 'root' } },
+                { 'id': 'k2', 'children': [], 'parent': { '_same_as': 'root' } } ] }");
+        }
+
+        [Test]
+        public void DoublyLinkedList_NamesThePreviousNode()
+        {
+            var d = new ListNode { id = "d" };
+            var b = new ListNode { id = "b", next = d };
+            var a = new ListNode { id = "a", next = b };
+            d.prev = b;
+            b.prev = a;
+
+            AssertCircle(a, @"{ 'id': 'a', 'prev': null, 'next':
+                { 'id': 'b', 'prev': { '_same_as': 'root' }, 'next':
+                { 'id': 'd', 'prev': { '_same_as': 'root.next' }, 'next': null } } }");
+        }
+
+        [Test]
+        public void ObjectThatClosesACircle_IsNotReplacedByAHiddenSibling()
+        {
+            var a = new ListNode { id = "a", prev = new ListNode { id = "c" } };
+            a.next = new ListNode { id = "b", prev = new ListNode { id = "d", prev = a } };
+
+            AssertCircle(a, @"{ 'id': 'a', 'prev': { 'id': 'c', 'prev': null, 'next': null }, 'next':
+                { 'id': 'b', 'next': null, 'prev': { 'id': 'd', 'next': null, 'prev': { '_same_as': 'root' } } } }");
+        }
+
+        private static void AssertCircle(object root, string expected)
+        {
+            var circle = ScriptableObject.CreateInstance<CircleHolder>();
+            try
+            {
+                circle.root = root;
+                foreach (bool detailed in new[] { false, true })
+                {
+                    var parameters = new JObject { ["instance_id"] = circle.GetRawId(), ["detailed"] = detailed };
+                    var request = new JObject { ["jsonrpc"] = "2.0", ["method"] = "inspect_object", ["params"] = parameters, ["id"] = 1 };
+                    JToken answer = Plain(JObject.Parse(MCPServerMethods.ProcessJsonRpc(request.ToString()))["result"]["root"]);
+                    Assert.IsTrue(JToken.DeepEquals(JObject.Parse(expected), answer), "detailed " + detailed + ": " + answer.ToString(Formatting.None));
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(circle);
+            }
+        }
+
+        // The answer without the wrapper of "detailed" and without the type names.
+        private static JToken Plain(JToken token)
+        {
+            if (token is JArray array) return new JArray(array.Select(Plain));
+            if (!(token is JObject o)) return token;
+            if (o["propertyType"] != null) return Plain(o["value"]);
+            return new JObject(o.Properties().Where(x => x.Name != "_type").Select(x => new JProperty(x.Name, Plain(x.Value))));
+        }
+
         private static void AssertAnsweredAsBefore(Object target, bool detailed)
         {
             var request = JObject.FromObject(new { jsonrpc = "2.0", method = "inspect_object", id = 1 });
@@ -408,6 +473,27 @@ namespace UnityMCP.Editor.Tests
             public List<Tail> tails = new List<Tail> { new Tail { weight = 3 } };
             public HiddenFields nested = new HiddenFields();
             [SerializeReference] public HiddenFields managed = new HiddenFields();
+        }
+
+        private sealed class CircleHolder : ScriptableObject
+        {
+            [SerializeReference] public object root;
+        }
+
+        [System.Serializable]
+        private class TreeNode
+        {
+            public string id;
+            [SerializeReference] public List<TreeNode> children = new List<TreeNode>();
+            [HideInInspector, SerializeReference] public TreeNode parent;
+        }
+
+        [System.Serializable]
+        private class ListNode
+        {
+            public string id;
+            [SerializeReference] public ListNode next;
+            [HideInInspector, SerializeReference] public ListNode prev;
         }
 
         [System.Serializable]

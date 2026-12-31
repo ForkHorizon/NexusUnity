@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using Newtonsoft.Json.Linq;
@@ -103,9 +104,17 @@ namespace UnityMCP.Editor
                 if (!inside && SerializedProperty.EqualContents(child, end)) break;
 
                 // The end skips hidden fields, so a hidden sibling is listed here too. Its own place comes later,
-                // so what this copy shows must not count as written out.
+                // so what this copy shows must not count as written out, and it must not replace a real field of the
+                // same name in which a repeated object was cut. Other fields are replaced, as they always were.
+                if (!inside && HasCut(target[child.name])) continue;
                 target[child.name] = SerializeProperty(child, detailed, inside ? walk : new ManagedReferenceWalk(walk));
             }
+        }
+
+        private static bool HasCut(JToken value)
+        {
+            return value is JContainer container && container.DescendantsAndSelf().OfType<JObject>().Any(o =>
+                o.Count == 2 && o["_type"] != null && (o["_same_as"] != null || o["_truncated"] != null));
         }
 
         private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
