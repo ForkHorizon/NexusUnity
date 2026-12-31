@@ -168,7 +168,7 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 - `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
 - `unity_component_manager`: add, inspect, read single fields, update, and remove components.
 - `unity_asset_manager`: search, import, refresh, and manage prefab assets.
-- `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, and test-result polling.
+- `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.
 - `capture_game_view_screenshot` and `capture_inspector_screenshot`: structured image data with dimensions, base64 image bytes, and capture duration. Game View defaults to PNG and optionally accepts JPEG, quality, and downscale parameters.
 - Experimental canonical commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` share one handler each and return one envelope (`ok`, `data`, `error`, `meta`). Capture defaults to JPEG at a 768 px longest edge, can crop to an object, and can frame a Scene View on a target (`nexus_look` is an alias). When `com.unity.pipeline` is installed they are also available as optional Pipeline CLI/MCP commands with that same envelope and the same parameter names and defaults. Legacy raw tools keep their existing JSON.

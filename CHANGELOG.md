@@ -7,10 +7,15 @@ All notable public changes to Nexus Unity are documented here.
 ### Added
 - `unity_component_manager` has the action `read_fields`: only the named serialized fields of one component. `unity_hierarchy_manager` has the action `get`: one GameObject with its transform, components and direct children. Both replace a scene dump when the object is known. They work with older packages too.
 - `find_objects` (`unity_search_manager`, `strategy: "regex"`) returns `total` and `truncated`. It still returns at most 50 rows, but no longer hides that there are more. The tool schema and `API_REFERENCE.MD` now say that `query` is a regular expression on names and `type` a component type (#195).
+- `unity_editor_controller` has the action `look`: a picture of the Game view, or of one object in it (`instance_id` takes an id or a scene path), as an MCP image. It works in Edit Mode and Play Mode while another app is in front. If only an old picture is possible, it returns an error instead. With an older package the bridge cannot recognise an old picture: update both.
+- `nexus.capture_game_view` returns `is_playing`, and `may_be_stale: true` when the picture may show an old state.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
+
+### Deprecated
+- `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
 
 ### Fixed
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
@@ -21,6 +26,7 @@ All notable public changes to Nexus Unity are documented here.
 - A text that looks like a date, such as `2026-12-24T15:02:11Z`, reaches every method as it was sent. Before, the server turned it into a date: PlayerPrefs and text fields stored another text with `Success`, searches found nothing, and a JSON-RPC `id` of this form came back changed. Auto Setup no longer rewrites such texts of other servers in a client config.
 - `unity_editor_controller` `read_logs` no longer drops `filter`. `error`, `exception`, `warning` and `log` select this type, any other text selects entries that contain it. Before, the filter was ignored and all entries came back. An empty result now has a `hint` (#197).
 - `set_active` on a prefab instance is no longer lost when the scene is saved in the same batch while the prefab asset has unsaved changes.
+- Game view pictures taken in Edit Mode while another app was in front showed the state before the last change. If the scene has one screen camera, the main camera, it is now rendered once before the picture is read (about 0.7 s).
 
 ## [1.7.0] - 2026-12-30
 
