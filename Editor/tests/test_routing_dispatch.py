@@ -161,6 +161,33 @@ class RouteHandlerTests(unittest.TestCase):
             mock_call_unity.call_args_list,
         )
 
+    def _create_with_failed_transform(self, error: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """The answer when the object exists and the second call fails, and how many calls were sent."""
+        answers = [{"result": {"data": {"instance_id": 12}}}, {"error": error}]
+        with patch("nexus_bridge._transport.call_unity", side_effect=answers) as mock_call_unity:
+            args = {"action": "create", "name": "Cube", "position": {"x": 1}}
+            return routing.route_tool("hierarchy_manager", args), mock_call_unity.call_count
+
+    def test_create_says_the_object_exists_when_its_transform_times_out(self) -> None:
+        message = (
+            "The object was created (instance_id 12), but Unity was too busy to set its position, rotation or scale. "
+            'Do not create it again. Wait with unity_wait(condition="editor_idle"), then call '
+            'unity_hierarchy_manager(action="set_transform", instance_id=12) with the same values.'
+        )
+        data = {"code": "timeout", "outcome": "partial", "retryable": False, "instance_id": 12}
+        expected = {"error": {"code": -32000, "message": message, "data": data}}
+        for outcome, retryable in (("not_applied", True), ("unknown", False)):
+            with self.subTest(outcome=outcome):
+                fields = {"code": "timeout", "outcome": outcome, "retryable": retryable}
+                response = self._create_with_failed_transform({"code": -32000, "message": "busy", "data": fields})
+
+                self.assertEqual((expected, 2), response)
+
+    def test_create_passes_other_transform_errors_on(self) -> None:
+        error = {"code": -32000, "message": "Object not found"}
+
+        self.assertEqual(({"error": error}, 2), self._create_with_failed_transform(error))
+
 
 class ActionTypeTests(unittest.TestCase):
     def test_action_that_is_not_text_is_an_invalid_action(self) -> None:

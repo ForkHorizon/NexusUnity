@@ -221,6 +221,56 @@ class RunTestsWaitTests(unittest.TestCase):
         )
         self.assertEqual(2, mock_call_unity.call_count)
 
+    def _run_with_clock(self, answers: list[dict[str, Any]], clock: list[float]) -> tuple[dict[str, Any], int]:
+        """The answer of run_tests_wait with a limit of 5 s, and how many calls it sent."""
+        with (
+            patch("nexus_bridge._transport.call_unity", side_effect=answers) as mock_call_unity,
+            patch("nexus_bridge.routes_editor.time.time", side_effect=clock),
+            patch("nexus_bridge.routes_editor.time.sleep"),
+        ):
+            return routing._run_tests_wait({"timeout_seconds": 5.0}), mock_call_unity.call_count
+
+    def test_run_tests_wait_keeps_polling_while_the_main_thread_is_busy(self) -> None:
+        new_results = {"result": {"status": "Success", "timestamp_utc": "2026-06-11T00:00:09Z"}}
+        answers = [
+            _OLD_RESULTS,
+            {"result": {"status": "Submitted"}},
+            _main_thread_timeout("not_applied"),
+            new_results,
+        ]
+
+        response, _ = self._run_with_clock(answers, [0.0, 0.0, 1.0, 2.0])
+
+        self.assertEqual("2026-06-11T00:00:09Z", response["result"]["timestamp_utc"])
+
+    def test_run_tests_wait_reports_the_busy_main_thread_on_timeout(self) -> None:
+        busy = _main_thread_timeout("unknown")
+
+        response, _ = self._run_with_clock(
+            [_OLD_RESULTS, {"result": {"status": "Submitted"}}, busy], [0.0, 0.0, 5.1, 5.1]
+        )
+
+        self.assertEqual("Timeout", response["result"]["status"])
+        self.assertEqual(busy["error"]["message"], response["result"]["last_error"])
+
+    def test_run_tests_wait_starts_nothing_when_the_first_read_times_out(self) -> None:
+        busy = _main_thread_timeout("not_applied")
+
+        response, calls = self._run_with_clock([busy, {"result": {"status": "Submitted"}}, _OLD_RESULTS], [0.0] * 5)
+
+        self.assertEqual((busy, 1), (response, calls))
+
+
+_OLD_RESULTS: dict[str, Any] = {"result": {"status": "Success", "timestamp_utc": "2026-06-11T00:00:00Z"}}
+
+
+def _main_thread_timeout(outcome: str) -> dict[str, Any]:
+    """The server's error for a call that did not start in time, or that is still running."""
+    not_started = outcome == "not_applied"
+    message = "Unity was busy for 40 s" if not_started else "'get_test_results' is STILL RUNNING"
+    data = {"code": "timeout", "outcome": outcome, "retryable": not_started}
+    return {"error": {"code": -32000, "message": message, "data": data}}
+
 
 class PlayAndPauseStateTests(unittest.TestCase):
     def test_play_without_state_is_an_error_and_calls_nothing(self) -> None:

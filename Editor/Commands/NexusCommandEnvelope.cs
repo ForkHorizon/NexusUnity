@@ -29,6 +29,8 @@ namespace UnityMCP.Editor.Commands
         public const string Internal = "internal";
         /// <summary>Mutation outcome is not known. Forces retryable to false.</summary>
         public const string UnknownOutcome = "unknown";
+        /// <summary>The call never started and will not run later. It can be sent again.</summary>
+        public const string NotAppliedOutcome = "not_applied";
 
         /// <summary>Hint for a permanent argument failure.</summary>
         public const string ChangeArgumentsHint = "Change the arguments. Do not send the same arguments again.";

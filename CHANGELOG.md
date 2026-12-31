@@ -16,6 +16,8 @@ All notable public changes to Nexus Unity are documented here.
 - `update_component`, `update_scriptable_object` and `create_hierarchy`: a value that cannot be written is now an entry in `errors` that says what the field needs. Before, it was skipped and counted as updated. This covers types without a converter (quaternion, `Vector2Int`, `LayerMask`, animation curves and others), colours as objects, unknown enum names, enum numbers outside the list, wrong or unknown keys in vectors, `Rect`, `Bounds` and nested objects, and a single value for an array. Two values that were stored before are refused too: JSON `true` for an enum with a member named `True` (send the text `"True"`), and a list of `null` for a `[SerializeReference]` list.
 - `create_hierarchy` answers `Partial` with `errors` when a property value could not be written. The rest of the tree is built.
 - MCP bridge: tool answers are compact JSON with real letters instead of `\uXXXX`, so they are shorter with the same content. Errors no longer carry the C# stack trace; the raw HTTP answer and the bridge's command line mode still do. Scripts that search an answer for text such as `"status": "Success"` must parse the JSON instead. Run `Auto Setup` again to get the new bridge.
+- A call waits 40 seconds for Unity's main thread instead of 60. The error says what happened: `NOT applied` (never started, safe to send again) or `STILL RUNNING` (do not send again), with `code`, `outcome` and `retryable` in `error.data`. It replaces the text `Timeout waiting for Main Thread`. A call that takes 40 to 60 seconds now ends with `STILL RUNNING` instead of its result; it still finishes in Unity.
+- The server reads the optional HTTP header `X-Nexus-Timeout-Ms`, the time the client will still wait.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
@@ -40,6 +42,8 @@ All notable public changes to Nexus Unity are documented here.
 - `set_player_pref` stores a decimal number without `type` as text with a point, whatever the language settings of the computer are.
 - The MCP bridge answers every request that has an id, also a malformed one. Before, `arguments` as text, `name: null` or `timeout_seconds: "5"` were only logged, and the client waited until its own timeout. Wrong shapes get `-32602` with the name of the argument, other failures `-32603`, and a line that is not one JSON object `-32600`. Run `Auto Setup` again to update the bridge in your project (#77).
 - `unity_write_and_compile` checks all `files` before it writes the first one. A missing `path` or `content` no longer leaves half of the files written. A call without `files` is now an error.
+- A call that was reported as timed out no longer runs later. Before, it stayed in the queue, so an agent that sent it again applied the edit twice (#86). `create_empty` with a position now says that the object exists when only its transform timed out.
+- `run_tests_wait` goes on waiting while Unity's main thread is busy, instead of ending with an error. If Unity is too busy to read the previous results first, it starts no tests and says so; before, it could report the old results as the new ones.
 
 ## [1.7.0] - 2026-12-30
 

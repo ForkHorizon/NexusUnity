@@ -80,6 +80,12 @@ def _error_object(response: JsonRpcResponse | None) -> JsonObject | None:
     return response.get("error")
 
 
+def _error_data(error: Any) -> JsonObject:
+    """The fields of an error (code, outcome, retryable); empty when it has none."""
+    data = error.get("data") if isinstance(error, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
 def agent_error(error: Any) -> Any:
     """The error without its C# stack trace, which only helps people who work on the package."""
     data = error.get("data") if isinstance(error, dict) else None
@@ -116,5 +122,18 @@ def _apply_created_transform(response: JsonRpcResponse, args: JsonObject) -> Jso
         return response
     transform_response = _transport.call_unity("set_transform", params)
     if transform_response and "error" in transform_response:
+        if _error_data(transform_response["error"]).get("code") == "timeout":
+            return _created_without_transform(instance_id)
         return transform_response
     return response
+
+
+def _created_without_transform(instance_id: int) -> JsonRpcResponse:
+    """The timeout of the second call alone would make the agent create the object again."""
+    message = (
+        f"The object was created (instance_id {instance_id}), but Unity was too busy to set its position, rotation or "
+        'scale. Do not create it again. Wait with unity_wait(condition="editor_idle"), then call '
+        f'unity_hierarchy_manager(action="set_transform", instance_id={instance_id}) with the same values.'
+    )
+    data = {"code": "timeout", "outcome": "partial", "retryable": False, "instance_id": instance_id}
+    return {"error": {"code": -32000, "message": message, "data": data}}

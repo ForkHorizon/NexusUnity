@@ -12,7 +12,7 @@ Nexus Unity is a Unity Editor automation package with two public interfaces:
 - `MCPServer` owns server lifecycle, loopback networking, session recovery, request limits, log capture, and main-thread dispatch.
 - `MCPServerMethods` owns raw JSON-RPC dispatch. Raw method names are unprefixed and discoverable through `list_tools`.
 - `nexus_unity_bridge.py` is the MCP entry point. It imports `nexus_bridge/`, exposes the consolidated MCP schema, and routes MCP tool calls to raw Unity JSON-RPC methods.
-- Unity API calls execute on the Unity main thread unless they are explicit health or idle checks that can safely run on the listener thread.
+- Unity API calls execute on the Unity main thread unless they are explicit health or idle checks that can safely run on the listener thread. A call that did not start within 40 seconds is dropped and reported as NOT applied; it never runs later. A call that is still running then is reported as STILL RUNNING.
 
 ## Server Lifecycle
 
@@ -193,6 +193,7 @@ PlayerPrefs cleanup should use specific disposable keys. `unity_playerprefs_mana
 - Tool returns `Method not found`: compare the raw Unity catalog from `list_tools` with the MCP catalog in `API_REFERENCE.MD`.
 - File write denied: ensure the target path resolves inside the Unity project root.
 - Compile loop times out: call `get_server_status`, `read_logs`, and `unity_wait` with `editor_idle`.
+- Tool answers `NOT applied`: Unity's main thread was busy (compiling, importing, a dialog, another long call). Wait with `unity_wait` `editor_idle` and send the call again. `STILL RUNNING`: do not send it again; poll `get_server_status` until `mainThreadResponsive` is true and read the result back.
 - Auto Setup reports success but the client does not connect: confirm you used the card for the client you actually run (Claude Code reads `.mcp.json`, not the Claude Desktop config), then reload the client (`/mcp` in Claude Code) after starting the Nexus server.
 - Bridge fails to launch on Windows: verify a Python 3 interpreter is on `PATH` (`python --version` or `py --version`); the generated config uses `python3`, `python`, or `py` in that order.
 - Gemini card shows `Not found` or disabled Auto Setup: the CLI is not on the Editor's `PATH`. Install it and ensure `where gemini` (Windows) or `which gemini` (macOS/Linux) resolves, or use `Copy Config`.

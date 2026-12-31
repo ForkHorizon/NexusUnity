@@ -109,7 +109,8 @@ namespace UnityMCP.Editor
                     return;
                 }
 
-                string responseJson = await MCPServerMethods.ProcessJsonRpcAsync(requestJson).ConfigureAwait(false);
+                int waitMs = MCPServerMethods.MainThreadWaitFor(context.Request.Headers[TimeoutHeaderName]);
+                string responseJson = await MCPServerMethods.ProcessJsonRpcAsync(requestJson, waitMs).ConfigureAwait(false);
                 WriteJsonResponse(context, responseJson);
             }
             catch (ObjectDisposedException) { }

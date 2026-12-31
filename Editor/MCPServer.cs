@@ -34,6 +34,7 @@ namespace UnityMCP.Editor
         public static int SessionGeneration { get; private set; }
         internal const string AuthTokenEnvironmentVariable = "NEXUS_UNITY_AUTH_TOKEN";
         internal const string AuthTokenHeaderName = "X-Nexus-Unity-Token";
+        internal const string TimeoutHeaderName = "X-Nexus-Timeout-Ms";
         private static string _authToken;
         public static DateTime LastMainThreadTickUtc { get; private set; }
         public static bool IsCompilingCached { get; private set; }

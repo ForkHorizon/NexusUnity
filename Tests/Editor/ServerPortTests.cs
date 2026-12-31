@@ -281,5 +281,39 @@ namespace UnityMCP.Editor.Tests
             Delegate[] entries = EditorApplication.delayCall?.GetInvocationList() ?? Array.Empty<Delegate>();
             return Array.Exists(entries, e => e.Method.Name == "Start" && e.Method.DeclaringType == typeof(MCPServer));
         }
+
+        [Test]
+        public async Task TimeoutHeader_ShortensTheMainThreadWait()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            int savedPort = MCPServer.Port;
+            try
+            {
+                int port = await StartTestServerAsync();
+                string token = MCPServer.AuthToken;
+                Task<string> call = Task.Run(() => PostPingAsync(port, token, 3000));
+
+                // Blocks the main thread on purpose: with an await the Editor would empty the queue and the call would succeed.
+                Assert.IsTrue(call.Wait(10000), "The server must answer before the client gives up.");
+                var answer = Newtonsoft.Json.Linq.JObject.Parse(call.Result);
+                Assert.AreEqual("not_applied", answer.SelectToken("error.data.outcome")?.ToString(), call.Result);
+            }
+            finally
+            {
+                MCPServer.Stop();
+                MCPServer.Port = savedPort;
+                LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        private static async Task<string> PostPingAsync(int port, string token, int timeoutMs)
+        {
+            using var client = new System.Net.Http.HttpClient();
+            client.DefaultRequestHeaders.Add("X-Nexus-Unity-Token", token);
+            client.DefaultRequestHeaders.Add("X-Nexus-Timeout-Ms", timeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var body = new System.Net.Http.StringContent("{\"jsonrpc\":\"2.0\",\"method\":\"ping_main_thread\",\"id\":1}");
+            var response = await client.PostAsync($"http://127.0.0.1:{port}/", body).ConfigureAwait(false);
+            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        }
     }
 }
