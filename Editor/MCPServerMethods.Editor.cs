@@ -139,7 +139,7 @@ namespace UnityMCP.Editor
         {
             // The auditor runs synchronously on the main thread
             string report = ProjectAuditorWrapper.RunAudit(silent: true);
-            return JToken.Parse(report);
+            return NexusJson.Parse(report);
         }
 
         private static JToken SetSelection(JToken p)
