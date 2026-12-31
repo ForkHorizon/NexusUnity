@@ -11,6 +11,8 @@ All notable public changes to Nexus Unity are documented here.
 - `nexus.capture_game_view` returns `is_playing`, and `may_be_stale: true` when the picture may show an old state.
 - `unity_playerprefs_manager` writes up to 50 values in one call (`set` with `values`) and deletes up to 50 keys in one call (`delete` with `keys`). Each value keeps its type; the answer names the stored type and any key that failed.
 - `unity_asset_manager` has the actions `read` and `update` for `ScriptableObject` assets by path. `update` sets many fields in one call, also nested ones such as `levels.Array.data[1].stones`.
+- `unity_hierarchy_manager` has the action `batch`: up to 50 calls of `hierarchy_manager`, `component_manager`, `invoke_method` and `search_manager` (`path`, `regex`) in one request. All operations are checked before the first one runs. `on_error` is `stop` (default) or `continue`. What was applied before a failure stays.
+- Raw `batch_execute` takes `on_error` (`stop`, `continue`). With it no request starts after 30 seconds, and the answer says which ones were not run.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
@@ -28,6 +30,7 @@ All notable public changes to Nexus Unity are documented here.
 - A call waits 40 seconds for Unity's main thread instead of 60. The error says what happened: `NOT applied` (never started, safe to send again) or `STILL RUNNING` (do not send again), with `code`, `outcome` and `retryable` in `error.data`. It replaces the text `Timeout waiting for Main Thread`. A call that takes 40 to 60 seconds now ends with `STILL RUNNING` instead of its result; it still finishes in Unity.
 - `unity_write_and_compile` writes no file and returns the timeout error when Unity is too busy to clear the old log entries first. Otherwise it could report the errors of an earlier compile as new ones.
 - The server reads the optional HTTP header `X-Nexus-Timeout-Ms`, the time the client will still wait.
+- Raw `batch_execute` counts errors inside the batch: next to `results` it returns `status` (`Success` or `Partial`), `applied`, `failed`, `skipped` and `failed_indexes`. Without `on_error` it still runs every request. A request that is not an object is now one failed entry; before, it ended the batch half way. If something failed, `code`, `outcome`, `retryable` and `message` say what to do.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.

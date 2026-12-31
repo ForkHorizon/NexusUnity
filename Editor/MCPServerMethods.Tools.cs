@@ -119,7 +119,8 @@ namespace UnityMCP.Editor
                         },
                         ["required"] = new JArray("method")
                     }
-                }
+                },
+                ["on_error"] = new JObject { ["type"] = "string", ["enum"] = new JArray("stop", "continue") }
             }, "requests"));
         }
 

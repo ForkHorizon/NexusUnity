@@ -7,6 +7,9 @@ import logging
 import math
 import os
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from http import HTTPStatus
 from typing import Any
 import urllib.error
@@ -18,6 +21,18 @@ JsonRpcResponse = dict[str, Any]
 
 
 logger = logging.getLogger(__name__)
+
+_answered_by: ContextVar[Callable[[str, JsonObject], JsonRpcResponse] | None] = ContextVar("_answered_by", default=None)
+
+
+@contextmanager
+def answered_by(answer: Callable[[str, JsonObject], JsonRpcResponse]) -> Iterator[None]:
+    """While this is active, call_unity gets its answer from ``answer`` and sends nothing."""
+    token = _answered_by.set(answer)
+    try:
+        yield
+    finally:
+        _answered_by.reset(token)
 
 
 def _normalize_url(url: str) -> str:
@@ -137,6 +152,9 @@ def _unreachable_message(error: Exception) -> str:
 
 
 def call_unity(method: str, params: JsonObject | None = None) -> JsonRpcResponse:
+    answer = _answered_by.get()
+    if answer is not None:
+        return answer(method, params or {})
     payload = {"jsonrpc": "2.0", "method": method, "params": params or {}, "id": 1}
     data: bytes = json.dumps(payload).encode("utf-8")
 

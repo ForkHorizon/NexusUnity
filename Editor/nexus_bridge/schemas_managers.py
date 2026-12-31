@@ -180,6 +180,25 @@ HIERARCHY_MANAGER_TOOL: JsonObject = {
                 },
                 "required": ["action", "instance_id", "index"],
             },
+            {
+                "description": (
+                    "Run up to 50 calls in one request, in order. Allowed: hierarchy_manager, component_manager, "
+                    "invoke_method, search_manager path/regex. After a failure, earlier operations stay"
+                ),
+                "properties": {
+                    "action": {"const": "batch"},
+                    "operations": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": (
+                            "The normal arguments of each call plus tool: "
+                            '{"tool": "component_manager", "action": "add", "instance_id": 12, "component_name": "Image"}'
+                        ),
+                    },
+                    "on_error": {"type": "string", "enum": ["stop", "continue"], "description": "Default stop"},
+                },
+                "required": ["action", "operations"],
+            },
         ],
     },
 }
