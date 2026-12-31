@@ -63,7 +63,7 @@ All notable public changes to Nexus Unity are documented here.
 - `attach_script` keeps readiness not-ready until the new script is compiled and loaded, like the other script writes.
 - Editing the file of an open scene and refreshing no longer blocks the Editor with Unity's "reload?" dialog. The scene is loaded from disk and its object ids are new; unsaved changes are never discarded.
 - Saving a scene starts a new undo step. Before, a change that put back what the save had just written could leave the scene marked as saved, and loading the scene again lost it.
-- A refresh does not load the file of an open scene that is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes): Unity would show an empty scene, and the next save would destroy the file. The scene stays open and is reported as `reload_failed` with a `reason`. If Unity logs an error while it loads a file, the entry has a `warning`.
+- A refresh does not load the file of an open scene that is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes): Unity would show an empty scene, and the next save would destroy the file. The scene stays open and is reported as `reload_failed` with a `reason`. If the file looks cut off, the scene is loaded and the entry has a `warning`.
 - `set_sibling_index` marks the scene as changed and can be undone. Before, the new order was lost when the scene was loaded again.
 
 ## [1.7.0] - 2026-12-30

@@ -29,6 +29,7 @@ namespace UnityMCP.Editor
         private const string ReportKey = "Nexus.SceneFileReport";
         private const string Unreadable = "unreadable";
         private static readonly string[] ConflictMarkers = { "<<<<<<<", "=======", ">>>>>>>" };
+        private const string SceneRootsEntry = "--- !u!1660057539 "; // current Unity versions write it as the last one
         private const string EmptyFileHash = "D41D8CD98F00B204E9800998ECF8427E";
 
         private const string WillReload = "will_reload";
@@ -220,15 +221,15 @@ namespace UnityMCP.Editor
             {
                 using (var reader = new StreamReader(OpenFile(path), Encoding.UTF8, false))
                 {
-                    // Only a project that does not force text can have a binary scene. It starts with a zero.
-                    if (EditorSettings.serializationMode != SerializationMode.ForceText && reader.Peek() == 0) return null;
+                    if (reader.Peek() == 0) return null; // a binary scene
                     string line = reader.ReadLine();
                     if (line == null || !line.StartsWith("%YAML", StringComparison.Ordinal)) return "the file does not start with %YAML";
                     bool hasObjects = false;
                     for (; line != null; line = reader.ReadLine())
                     {
                         if (line.IndexOf('\0') >= 0) return "the file has NUL bytes";
-                        if (ConflictMarkers.Any(marker => line.StartsWith(marker, StringComparison.Ordinal)))
+                        if (line.Length > 0 && "<=>".IndexOf(line[0]) >= 0
+                            && ConflictMarkers.Any(marker => line.StartsWith(marker, StringComparison.Ordinal)))
                             return "the file has merge conflict markers";
                         hasObjects |= line.StartsWith("--- !u!", StringComparison.Ordinal);
                     }
@@ -240,6 +241,36 @@ namespace UnityMCP.Editor
             {
                 return "the file cannot be read";
             }
+        }
+
+        // An error alone says nothing: scripts and missing prefabs log errors for a complete file too. Null if all is well.
+        private static string CutWarning(string path, string firstError)
+        {
+            string cause = null;
+            try
+            {
+                using (FileStream file = OpenFile(path))
+                {
+                    if (file.ReadByte() == 0) return null; // a binary scene
+                    file.Seek(-1, SeekOrigin.End);
+                    if (file.ReadByte() != '\n')
+                        cause = "The file does not end with a line break, so it may have been cut while another program was still writing it.";
+                }
+
+                if (cause == null && firstError != null
+                    && !File.ReadLines(FileUtil.GetPhysicalPath(path)).Last(line => line.StartsWith("--- !u!", StringComparison.Ordinal))
+                        .StartsWith(SceneRootsEntry, StringComparison.Ordinal))
+                    cause = "The end of the scene is missing in the file, or the file is from an older Unity version.";
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)
+            {
+                cause = "The file changed again while it was loaded.";
+            }
+
+            if (cause == null) return null;
+            if (firstError != null) cause += $" Unity logged while it loaded the file: \"{firstError}\"";
+            return cause + " Do not save the scene while the file is still being written: wait, then refresh again. "
+                + "If the file is complete, the scene can be saved.";
         }
 
         // The import before this ran code of the project, so everything is read and decided once more.
@@ -280,9 +311,8 @@ namespace UnityMCP.Editor
             if (!loaded) return;
 
             entry["result"] = Reloaded;
-            if (firstError != null)
-                entry["warning"] = $"Unity logged an error while it loaded the file: {firstError} Parts of the scene can be missing. "
-                    + "Do not save the scene before the file is complete and refreshed again.";
+            string warning = CutWarning(path, firstError);
+            if (warning != null) entry["warning"] = warning;
             scene = SceneManager.GetSceneByPath(path);
             if (wasActive && SceneManager.GetActiveScene() != scene) SceneManager.SetActiveScene(scene);
         }

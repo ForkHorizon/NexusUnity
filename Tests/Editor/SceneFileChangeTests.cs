@@ -458,6 +458,57 @@ namespace UnityMCP.Editor.Tests
             Assert.IsNull(scenes[0]["warning"], "The complete file is loaded now.");
         }
 
+        [TestCase(true, true, null)]
+        [TestCase(false, false, null)]
+        [TestCase(false, true, "older Unity version")]
+        public void CompleteFile_HasAWarningOnlyWithoutSceneRootsAndWithAnError(bool sceneRoots, bool error, string expected)
+        {
+            LogAssert.ignoreFailingMessages = true;
+            const string prefabPath = "Assets/NexusSceneProbe.prefab";
+            var source = new GameObject("NexusInstance");
+            PrefabUtility.InstantiatePrefab(PrefabUtility.SaveAsPrefabAsset(source, prefabPath), Probe);
+            Object.DestroyImmediate(source);
+            EditorSceneManager.SaveScene(Probe);
+            string text = File.ReadAllText(ScenePath).Replace("NexusProbeA", "NexusProbeB");
+            // An instance of a prefab that does not exist: Unity logs errors, but the file is complete.
+            if (error) text = text.Replace(AssetDatabase.AssetPathToGUID(prefabPath), GUID.Generate().ToString());
+            if (!sceneRoots) text = text.Substring(0, text.IndexOf("--- !u!1660057539 ", System.StringComparison.Ordinal));
+            File.WriteAllText(ScenePath, text);
+
+            int errors = 0;
+            Application.LogCallback count = (message, stack, type) => errors += type == LogType.Error ? 1 : 0;
+            Application.logMessageReceived += count;
+            JArray scenes = OpenSceneFiles.Refresh(false);
+            Application.logMessageReceived -= count;
+            AssetDatabase.DeleteAsset(prefabPath);
+
+            Assert.AreEqual(error, errors > 0, "errors during the load");
+            AssertOnlyEntry(scenes, "reloaded");
+            CollectionAssert.Contains(NamesIn(Probe), "NexusProbeB");
+            if (expected == null) Assert.IsNull(scenes[0]["warning"]);
+            else AssertWarning(scenes, expected);
+        }
+
+        [TestCase(10)]
+        [TestCase(100)]
+        public void FileWithoutAFinalLineBreak_HasAWarning(int percent)
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string good = File.ReadAllText(ScenePath).Replace("NexusProbeA", "NexusProbeB");
+            File.WriteAllText(ScenePath, good.Substring(0, good.Length * percent / 100).TrimEnd('\n'));
+
+            JArray scenes = OpenSceneFiles.Refresh(false);
+            AssertOnlyEntry(scenes, "reloaded");
+            Assert.AreEqual(percent == 100, NamesIn(Probe).Contains("NexusProbeB"));
+            AssertWarning(scenes, "does not end with a line break");
+        }
+
+        static void AssertWarning(JArray scenes, string cause)
+        {
+            StringAssert.Contains(cause, (string)scenes[0]["warning"] ?? "");
+            StringAssert.Contains("If the file is complete, the scene can be saved", (string)scenes[0]["warning"]);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void SetSiblingIndex_IsAnUnsavedChange(bool isRoot)
