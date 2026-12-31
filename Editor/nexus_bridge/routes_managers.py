@@ -187,6 +187,23 @@ def _read_fields(args: JsonObject) -> JsonRpcResponse:
     return {"result": result}
 
 
+def _set_property(args: JsonObject) -> JsonRpcResponse:
+    """One field: of the named component through update_component, or of the object itself."""
+    name = args.get("property_name")
+    if not isinstance(name, str) or not name:
+        return {"error": {"code": -32602, "message": "set_property needs property_name. Nothing was changed."}}
+    if "value" not in args:
+        message = "set_property needs value. Send null to clear a reference. Nothing was changed."
+        return {"error": {"code": -32602, "message": message}}
+    target: JsonObject = {"instance_id": args.get("instance_id")}
+    component_name = args.get("component_name")
+    if component_name is None or component_name == "":
+        return _transport.call_unity("set_property", {**target, "property_name": name, "value": args["value"]})
+    return _transport.call_unity(
+        "update_component", {**target, "component_name": component_name, "properties": {name: args["value"]}}
+    )
+
+
 _COMPONENT_ACTIONS: dict[str, ActionHandler] = {
     "add": _instance_call("add_component", "component_name"),
     "remove": _instance_call("remove_component", "component_name"),
@@ -194,7 +211,7 @@ _COMPONENT_ACTIONS: dict[str, ActionHandler] = {
     "read_fields": _read_fields,
     "get_schema": _instance_call("get_component_schema", "component_name"),
     "update_properties": _instance_call("update_component", "component_name", "properties"),
-    "set_property": _instance_call("set_property", "property_name", "value"),
+    "set_property": _set_property,
     "set_enabled": _instance_call("set_enabled", "component_name", "enabled"),
 }
 
@@ -272,9 +289,24 @@ def _path_call(method: str) -> ActionHandler:
     return lambda args: _transport.call_unity(method, {"path": args.get("path")})
 
 
+def _read_asset(args: JsonObject) -> JsonRpcResponse:
+    """Read a data asset. A top-level ``content`` would pass for a finished MCP answer, so it moves aside."""
+    response = _transport.call_unity("read_scriptable_object", {"path": args.get("path")})
+    result = response.get("result") if isinstance(response, dict) else None
+    if not isinstance(result, dict) or "content" not in result:
+        return response
+    fields = dict(result)
+    moved = {**fields.pop("fields_with_reserved_names", {}), "content": fields.pop("content")}
+    return {**response, "result": {**fields, "fields_with_reserved_names": moved}}
+
+
 _ASSET_ACTIONS: dict[str, ActionHandler] = {
     "search": lambda args: _transport.call_unity("list_assets", {"filter": args.get("filter")}),
     "explore": _path_call("explore_asset"),
+    "read": _read_asset,
+    "update": lambda args: _transport.call_unity(
+        "update_scriptable_object", {"path": args.get("path"), "properties": args.get("properties")}
+    ),
     "create_material": lambda args: _transport.call_unity(
         "create_material",
         _compact(
