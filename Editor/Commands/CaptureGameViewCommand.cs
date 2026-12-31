@@ -189,6 +189,8 @@ namespace UnityMCP.Editor.Commands
                 Base64 = base64,
                 FilePath = path,
                 Source = captured.Source,
+                MayBeStale = captured.MayBeStale,
+                IsPlaying = captured.IsPlaying,
                 AcquisitionMs = timings.SourceAcquireMs,
                 SubmitMs = timings.ReadbackSubmitMs,
                 WaitMs = timings.SubmitToDoneMs,
