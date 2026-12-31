@@ -257,6 +257,8 @@ Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_lo
 
 `get_tool_usage_stats` returns in-memory call counts, average/total durations, `last_error_type`, and sanitized `last_error` with sensitive paths redacted; `reset_tool_usage_stats` resets the counters. Raw `run_tests` returns `status: "Submitted"` after Unity accepts the asynchronous request; it does not claim that execution has begun or completed. `run_tests_wait` triggers `run_tests` and polls raw `get_test_results` from the Python bridge so Unity's main thread is not blocked while the agent waits. If submission is rejected, `run_tests_wait` returns that result without polling.
 
+`play` works while another app is in front. It never brings Unity to the front, neither when Play starts nor when it stops.
+
 ### `unity_ui_automation`
 Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_window_rect`, `capture_window_snapshot`, `click`, `input`.
 
@@ -267,6 +269,8 @@ Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
 
 ### `unity_playerprefs_manager`
 Actions: `get`, `set`, `delete`, `list`.
+
+`set` takes `key` and `value`, or `values` with 1 to 50 entries: `{"Level": 5, "Volume": 0.5, "Name": "Ann"}`. With `values`, whole numbers are stored as int, decimal numbers as float, text as string; the answer lists the stored type of each key under `written`. With `key` and `value`, everything is stored as text unless `type` is given. If the game reads a float and the value is whole, pass `type: "float"`, which is then valid for all entries. `delete` takes `key`, or `keys` with 1 to 50 names; `all` is not allowed there. A bad entry is reported before anything is written. If single keys fail in Unity, `status` is `Partial` or `Failed`, and `failed` names them. A missing `key` or `value`, or `null`, is an error, also in the raw methods.
 
 Deleting every PlayerPrefs entry requires `action: "delete"`, `key: "all"`, and `confirm: true`; this operation is not undoable.
 

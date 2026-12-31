@@ -418,23 +418,3 @@ def _route_wait(args: JsonObject) -> JsonRpcResponse:
         status = _wait_for_condition_loop(condition, timeout, start_time, target_state)
         return {"result": {"status": status, "time_waited_seconds": round(time.time() - start_time, 2)}}
     return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle"])
-
-
-def _route_playerprefs_manager(args: JsonObject) -> JsonRpcResponse:
-    action = args.get("action")
-    if action == "get":
-        return _transport.call_unity(
-            "get_player_pref", _compact({"key": args.get("key"), "type": args.get("type", "string")})
-        )
-    if action == "set":
-        return _transport.call_unity(
-            "set_player_pref",
-            _compact({"key": args.get("key"), "value": args.get("value"), "type": args.get("type", "string")}),
-        )
-    if action == "delete":
-        return _transport.call_unity(
-            "delete_player_pref", _compact({"key": args.get("key"), "confirm": args.get("confirm")})
-        )
-    if action == "list":
-        return _transport.call_unity("list_player_prefs")
-    return _invalid_action(action, ["get", "set", "delete", "list"])
