@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import unittest
 from typing import Any
@@ -66,6 +67,10 @@ class McpToolSchemaTests(unittest.TestCase):
     def test_tools_list_serves_the_flat_catalog(self) -> None:
         response = bridge._handle_rpc_request({"method": "tools/list", "id": 1})
         self.assertIs(MCP_TOOLS, response["result"]["tools"])
+
+    def test_all_tool_definitions_fit_the_budget(self) -> None:
+        # Raised once from 19,000 on 2026-12-25, owner decision OD-19 b; all planned full texts need about 20,980.
+        self.assertLessEqual(len(json.dumps({"tools": MCP_TOOLS})), 21500)
 
 
 if __name__ == "__main__":

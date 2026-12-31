@@ -139,6 +139,8 @@ def _parse_cli_args(argv: list[str]) -> tuple[str, dict[str, Any]]:
 def _run_cli_mode() -> None:
     """Direct command execution: `nexus_unity_bridge.py <tool> key=value ...`."""
     method, args = _parse_cli_args(sys.argv[1:])
+    if method == "editor_controller" and args.get("action") == "look" and args.get("delivery") is None:
+        args["delivery"] = "file"  # A terminal cannot show base64, so name a file instead.
     logger.debug("CLI Mode: Calling %s with %s", method, args)
     print(json.dumps(route_tool(method, args), indent=2))
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from typing import Any
 
@@ -250,6 +252,99 @@ def _read_logs(args: JsonObject) -> JsonRpcResponse:
     return response
 
 
+_LOOK_DEFAULT_EDGE = 768
+_LOOK_MAX_EDGE = 1568
+_NO_IMAGE = "The capture returned no image."
+_GAME_VIEW_CLOSED = "Game View window not found or not open."
+_OPEN_GAME_VIEW = (
+    'Open it with unity_editor_controller(action="menu", item_path="Window/General/Game"), then call again.'
+)
+_STALE_PICTURE = (
+    "No picture: in Edit Mode Unity does not redraw the Game view while another app is in front, so the picture "
+    'would show an old state. Call unity_editor_controller(action="play", state=true), then '
+    'unity_wait(condition="play_mode", state=true); both work in the background. Then look again.'
+)
+
+
+def _is_whole_view(instance_id: Any) -> bool:
+    """True if no object is named; 0 means "no object" on the server. ``False == 0`` in Python, so check the type."""
+    return instance_id is None or (type(instance_id) in (int, str) and instance_id in ("", 0, "0"))
+
+
+def _look_object(args: JsonObject) -> JsonObject:
+    """The one object to crop to, as the server takes it: ``target`` for a scene path, else ``instance_id``."""
+    target, instance_id = args.get("target"), args.get("instance_id")
+    if target is None or target == "":
+        if instance_id is None or instance_id == "":
+            return {}
+        if not isinstance(instance_id, str):
+            return {"instance_id": instance_id}
+        if re.fullmatch(r"-?[0-9]+", instance_id):
+            return {"instance_id": int(instance_id)}
+        target = instance_id
+    return {"target": target.removeprefix("/") if isinstance(target, str) else target}
+
+
+def _look_params(args: JsonObject) -> JsonObject:
+    edge = args.get("max_dimension")
+    if edge is None:
+        edge = _LOOK_DEFAULT_EDGE
+    elif isinstance(edge, int) and not isinstance(edge, bool) and not 1 <= edge <= _LOOK_MAX_EDGE:
+        edge = _LOOK_MAX_EDGE
+    delivery = args.get("delivery")
+    return {"delivery": "base64" if delivery is None else delivery, "max_dimension": edge, **_look_object(args)}
+
+
+def _look_error(message: str, code: str, retryable: bool) -> JsonRpcResponse:
+    return {"error": {"code": -32000, "message": message, "data": {"code": code, "retryable": retryable}}}
+
+
+def _look_failure(error: Any) -> JsonRpcResponse:
+    """Turn the ``error`` of a failed envelope into a JSON-RPC error that names the next step."""
+    error = error if isinstance(error, dict) else {}
+    message = error.get("message") or _NO_IMAGE
+    hint = _OPEN_GAME_VIEW if message == _GAME_VIEW_CLOSED else error.get("hint")
+    text = f"{message} {hint}" if hint else message
+    return _look_error(text, error.get("code") or "capture_failed", error.get("retryable") or False)
+
+
+def _look_answer(data: JsonObject, as_file: bool) -> JsonRpcResponse:
+    image = data.get("file_path" if as_file else "base64")
+    if not image:
+        return _look_error(_NO_IMAGE, "capture_failed", True)
+    facts = {key: data[key] for key in ("width", "height", "source", "is_playing") if key in data}
+    if as_file:
+        return {"result": {"file_path": image, **facts}}
+    mime_type = "image/png" if data.get("encoding") == "png" else "image/jpeg"
+    return {
+        "content": [
+            {"type": "image", "data": image, "mimeType": mime_type},
+            {"type": "text", "text": json.dumps(facts, separators=(",", ":"))},
+        ]
+    }
+
+
+def _route_look(args: JsonObject) -> JsonRpcResponse:
+    """A current picture of the Game view, or an error; never a picture that may show an old state."""
+    if args.get("target") not in (None, "") and not _is_whole_view(args.get("instance_id")):
+        message = "Pass instance_id or target, not both. Nothing was captured."
+        return {"error": {"code": -32602, "message": message}}
+
+    params = _look_params(args)
+    response = _transport.call_unity("nexus.capture_game_view", params)
+    if _error_object(response) is not None:
+        return response
+    envelope = _result_object(response)
+    if envelope.get("ok") is False:
+        return _look_failure(envelope.get("error"))
+
+    data = envelope.get("data")
+    data = data if isinstance(data, dict) else {}
+    if data.get("may_be_stale"):
+        return _look_error(_STALE_PICTURE, "capture_failed", False)
+    return _look_answer(data, params["delivery"] == "file")
+
+
 _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     "undo": _call("undo"),
     "redo": _call("redo"),
@@ -275,6 +370,7 @@ _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     "run_tests_wait": _run_tests_wait_action,
     "get_tool_usage_stats": _call("get_tool_usage_stats"),
     "reset_tool_usage_stats": _call("reset_tool_usage_stats"),
+    "look": _route_look,
 }
 
 
