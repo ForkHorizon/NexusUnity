@@ -441,7 +441,7 @@ namespace UnityMCP.Editor.Tests
                 var request = JObject.FromObject(new { jsonrpc = "2.0", method, id = 1 });
                 request["params"] = JObject.FromObject(new
                 {
-                    instance_id = go.GetRawId(), component_name = nameof(SerializePropertyBehaviour), fields
+                    instance_id = go.GetRawId(), component_name = nameof(MonoBehaviour), fields
                 });
                 JObject response = JObject.Parse(MCPServerMethods.ProcessJsonRpc(request.ToString(Formatting.None)));
                 Assert.IsNull(response["error"], response.ToString(Formatting.None));
