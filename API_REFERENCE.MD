@@ -1,6 +1,6 @@
 # Nexus Unity API Reference
 
-Version: `1.7.0`
+Version: `1.8.0`
 
 Nexus Unity exposes two supported public API surfaces:
 

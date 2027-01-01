@@ -6,6 +6,7 @@ Nexus Unity is a local Unity Editor automation package. It intentionally exposes
 
 | Version | Supported |
 |---|---|
+| `1.8.x` | Yes |
 | `1.7.x` | Yes |
 | `1.6.x` | Yes |
 | `1.5.x` | Yes |

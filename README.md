@@ -1,19 +1,19 @@
 # Nexus Unity
 
-[![Tag](https://img.shields.io/github/v/tag/ForkHorizon/NexusUnity?sort=semver&label=release)](https://github.com/ForkHorizon/NexusUnity/releases/tag/v1.7.0)
+[![Tag](https://img.shields.io/github/v/tag/ForkHorizon/NexusUnity?sort=semver&label=release)](https://github.com/ForkHorizon/NexusUnity/releases/tag/v1.8.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.md)
 [![Unity](https://img.shields.io/badge/Unity-6000.3%2B-black?logo=unity)](package.json)
 
 Nexus Unity is an open source Unity Editor automation package. It runs a local JSON-RPC server inside the Unity Editor and exposes scene, asset, code, log, test, inspection, and UI automation tools to trusted local developer workflows.
 
 - Package id: `com.forkhorizon.nexus.unity`
-- Version: `1.7.0`
+- Version: `1.8.0`
 - License: `MIT`
 - Public repository: `https://github.com/ForkHorizon/NexusUnity.git`
 
 ## Status
 
-Latest public release: `1.7.0`.
+Latest public release: `1.8.0`.
 
 The public API is maintained for local Unity Editor automation workflows, while new tools and bridge improvements are tracked under `[Unreleased]` in `CHANGELOG.md` until the next tagged release.
 
@@ -58,7 +58,7 @@ https://github.com/ForkHorizon/NexusUnity.git
 For reproducible installs, pin the public release tag:
 
 ```text
-https://github.com/ForkHorizon/NexusUnity.git#v1.7.0
+https://github.com/ForkHorizon/NexusUnity.git#v1.8.0
 ```
 
 Nexus Unity does not declare Unity Project Auditor packages. Its lint tool always runs Nexus style and scene checks, and only includes Unity Project Auditor findings when the host project explicitly has compatible Project Auditor rules installed.
@@ -256,9 +256,9 @@ For integration tests, open the Unity project, start the Nexus Unity server from
 
 ## Development Versioning
 
-The latest public release is `1.7.0`. Record user-visible work under `[Unreleased]` in `CHANGELOG.md` until the next tagged release.
+The latest public release is `1.8.0`. Record user-visible work under `[Unreleased]` in `CHANGELOG.md` until the next tagged release.
 
-When maintainers prepare a release, move the accumulated `[Unreleased]` entries to the new dated release section, update the visible version strings, then tag the release. Unity Package Manager and GitHub releases both use semantic `MAJOR.MINOR.PATCH` versions such as `1.7.0` and `v1.7.0`. Reserve patch bumps for urgent compatible hotfixes.
+When maintainers prepare a release, move the accumulated `[Unreleased]` entries to the new dated release section, update the visible version strings, then tag the release. Unity Package Manager and GitHub releases both use semantic `MAJOR.MINOR.PATCH` versions such as `1.8.0` and `v1.8.0`. Reserve patch bumps for urgent compatible hotfixes.
 
 ## Community
 
@@ -267,6 +267,8 @@ Please use GitHub Issues for reproducible bugs and focused feature requests. Sec
 To support ongoing development, use the repository Sponsor button configured through GitHub Sponsors.
 
 ## Release Notes
+
+The `1.8.0` release lets an agent do more in one call and trust the answer. `look` returns a picture of the Game view while another app is in front; `batch` runs up to 50 edits in one request; `get` and `read_fields` replace scene dumps for small reads; data assets can be read and updated by path, and up to 50 PlayerPrefs keys set or deleted in one call. A value that cannot be written and code that does not compile are now reported as such instead of `Success` or `Ready`. A timeout error now says whether the call was applied, and a call that had not started by then no longer runs later. Refreshes, script writes and Play no longer bring Unity to the front on macOS, and a changed open scene is loaded again without a blocking dialog. No method, tool or action was removed, but several statuses and error texts changed: read the upgrade notes in `CHANGELOG.md`, and run `Auto Setup` again for each client.
 
 The `1.7.0` release adds `nexus.asset_impact`, which shows where prefabs, scenes and ScriptableObjects use a C# type or field, before you change it. It also makes answers more honest: Play Mode calls report the real state, each log message is returned once, and Nexus switches on *Run In Background* only while Play Mode runs and then puts your project's own value back. `shutdown_server` needs the auth token, and on macOS and Linux only the owner can read the token file. The minimum Unity version is now `6000.3`. Several entries are breaking for scripts: read the upgrade notes in `CHANGELOG.md`, and run `Auto Setup` again for each client.
 
