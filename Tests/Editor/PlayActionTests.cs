@@ -150,36 +150,6 @@ namespace UnityMCP.Editor.Tests
         }
 
         [Test]
-        public void FocusReturn_IsSkipped_WhilePlayIsStarting()
-        {
-            Assert.IsFalse(MCPServer.ShouldReturnFocus(true, "Terminal"), "Play is starting or running");
-            Assert.IsTrue(MCPServer.ShouldReturnFocus(false, "Terminal"), "outside Play the app comes back");
-            Assert.IsFalse(MCPServer.ShouldReturnFocus(false, ""), "no app is stored");
-            Assert.IsFalse(MCPServer.ShouldReturnFocus(false, null), "no app is stored (null)");
-            Assert.IsFalse(MCPServer.ShouldReturnFocus(true, ""), "Play, and no app is stored");
-
-            string serverSource = File.ReadAllText(Path.Combine(TestPaths.PackageRoot, "Editor", "MCPServer.cs"));
-            StringAssert.Contains("ShouldReturnFocus(EditorApplication.isPlayingOrWillChangePlaymode", serverSource);
-            StringAssert.Contains("ForgetPreviousApp", serverSource);
-
-            #if UNITY_EDITOR_OSX
-            const string storedAppKey = "NexusMCP_PreviousApp";
-            string original = SessionState.GetString(storedAppKey, "");
-            try
-            {
-                SessionState.SetString(storedAppKey, "Terminal");
-                Assert.AreEqual("Terminal", AppNapBypass.PreviousApp);
-                AppNapBypass.ForgetPreviousApp();
-                Assert.AreEqual("", AppNapBypass.PreviousApp, "the stored app is forgotten");
-            }
-            finally
-            {
-                SessionState.SetString(storedAppKey, original);
-            }
-            #endif
-        }
-
-        [Test]
         public void Play_DoesNotScheduleActivation()
         {
             string source = File.ReadAllText(Path.Combine(TestPaths.PackageRoot, "Editor", "MCPServerMethods.Editor.cs"));

@@ -15,7 +15,6 @@ namespace UnityMCP.Editor
     {
         private static IntPtr _activity = IntPtr.Zero;
         private const string SessionKey = "NexusMCP_AppNapActivity";
-        private const string PrevAppKey = "NexusMCP_PreviousApp";
 
         private static bool _isMainThread => MCPServer.MainThreadId == -1 || System.Threading.Thread.CurrentThread.ManagedThreadId == MCPServer.MainThreadId;
 
@@ -124,35 +123,6 @@ namespace UnityMCP.Editor
                 _activity = IntPtr.Zero;
                 if (_isMainThread) SessionState.SetString(SessionKey, "0");
             }
-        }
-
-        /// <summary>The app that was in front before Unity was raised; empty if none is stored or off the main thread.</summary>
-        internal static string PreviousApp => _isMainThread ? SessionState.GetString(PrevAppKey, "") : "";
-
-        /// <summary>Drops the stored app without activating it, so that a later script reload cannot raise it.</summary>
-        internal static void ForgetPreviousApp()
-        {
-            if (_isMainThread) SessionState.SetString(PrevAppKey, "");
-        }
-
-        public static void ReturnToPreviousApp()
-        {
-            try
-            {
-                string prevApp = "";
-                if (_isMainThread) prevApp = SessionState.GetString(PrevAppKey, "");
-                if (string.IsNullOrEmpty(prevApp)) return;
-
-                if (_isMainThread) SessionState.SetString(PrevAppKey, "");
-
-                var proc = new System.Diagnostics.Process();
-                proc.StartInfo.FileName = "open";
-                proc.StartInfo.Arguments = $"-a \"{prevApp}\"";
-                proc.StartInfo.UseShellExecute = false;
-                proc.StartInfo.CreateNoWindow = true;
-                proc.Start();
-            }
-            catch { }
         }
 
         private static IntPtr GetProcessInfo()
