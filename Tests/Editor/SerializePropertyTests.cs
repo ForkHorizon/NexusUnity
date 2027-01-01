@@ -386,6 +386,8 @@ namespace UnityMCP.Editor.Tests
             return new JObject(o.Properties().Where(x => x.Name != "_type").Select(x => new JProperty(x.Name, Plain(x.Value))));
         }
 
+        internal static void AssertSameAsOldLoop(Object target, bool detailed) => AssertAnsweredAsBefore(target, detailed);
+
         private static void AssertAnsweredAsBefore(Object target, bool detailed)
         {
             var request = JObject.FromObject(new { jsonrpc = "2.0", method = "inspect_object", id = 1 });

@@ -10,21 +10,57 @@ namespace UnityMCP.Editor
     {
         private const int MaxManagedReferenceDepth = 20;
 
-        // Managed objects already written out below one top-level property: id -> path of the first place.
+        /// <summary>What is known while one top-level property is written.</summary>
         private sealed class ManagedReferenceWalk
         {
+            /// <summary>Managed objects already written out: id -> path of the first place.</summary>
             internal readonly Dictionary<long, string> Shown;
-            internal int Depth;
+            /// <summary>Paths of the managed objects around the current place.</summary>
+            internal readonly List<string> Open;
 
-            internal ManagedReferenceWalk(ManagedReferenceWalk parent = null)
+            private readonly ManagedReferenceWalk top;
+            private readonly List<(JObject Target, string Name, JToken Value)> replacements = new List<(JObject, string, JToken)>();
+            private bool cut;
+
+            internal ManagedReferenceWalk()
             {
-                Shown = parent == null ? new Dictionary<long, string>() : new Dictionary<long, string>(parent.Shown);
-                Depth = parent?.Depth ?? 0;
+                Shown = new Dictionary<long, string>();
+                Open = new List<string>();
+                top = this;
+            }
+
+            /// <summary>A walk of its own for a field that Unity lists at a wrong place. Its depth is that of its real place.</summary>
+            internal ManagedReferenceWalk(ManagedReferenceWalk outer, string path)
+            {
+                Shown = new Dictionary<long, string>(outer.Shown);
+                Open = outer.Open.Where(open => path.StartsWith(open + ".", System.StringComparison.Ordinal)).ToList();
+                top = outer.top;
+            }
+
+            /// <summary>True as soon as one object of the whole answer was written as _same_as or _truncated.</summary>
+            internal bool HasCut => top.cut;
+
+            internal void MarkCut() => top.cut = true;
+
+            internal void ReplaceIfNothingIsCut(JObject target, string name, JToken value) => top.replacements.Add((target, name, value));
+
+            internal void Finish()
+            {
+                if (cut) return;
+                foreach (var (target, name, value) in replacements) target[name] = value;
             }
         }
 
         private static JToken SerializeProperty(SerializedProperty prop, bool detailed = false, ManagedReferenceWalk walk = null)
         {
+            if (walk == null)
+            {
+                walk = new ManagedReferenceWalk();
+                JToken answer = SerializeProperty(prop, detailed, walk);
+                walk.Finish();
+                return answer;
+            }
+
             JToken value = JValue.CreateNull();
             switch (prop.propertyType)
             {
@@ -64,9 +100,8 @@ namespace UnityMCP.Editor
             return value;
         }
 
-        private static JToken SerializeManagedReference(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
+        private static JToken SerializeManagedReference(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk)
         {
-            walk = walk ?? new ManagedReferenceWalk();
             if (prop.managedReferenceValue == null) return JValue.CreateNull();
 
             JObject result = new JObject();
@@ -75,18 +110,20 @@ namespace UnityMCP.Editor
             if (walk.Shown.TryGetValue(id, out string firstPath))
             {
                 result["_same_as"] = firstPath;
+                walk.MarkCut();
                 return result;
             }
-            if (walk.Depth >= MaxManagedReferenceDepth)
+            if (walk.Open.Count >= MaxManagedReferenceDepth)
             {
                 result["_truncated"] = true;
+                walk.MarkCut();
                 return result;
             }
 
             walk.Shown[id] = prop.propertyPath;
-            walk.Depth++;
+            walk.Open.Add(prop.propertyPath);
             AddChildren(result, prop, detailed, walk);
-            walk.Depth--;
+            walk.Open.RemoveAt(walk.Open.Count - 1);
             return result;
         }
 
@@ -94,6 +131,7 @@ namespace UnityMCP.Editor
         {
             SerializedProperty child = prop.Copy();
             SerializedProperty end = prop.GetEndProperty();
+            var own = new HashSet<string>();
             bool enter = true;
             while (child.Next(enter))
             {
@@ -101,25 +139,26 @@ namespace UnityMCP.Editor
                 // EqualContents compares the data, not the path: in a circle a child inside prop can equal the end.
                 bool inside = child.depth > prop.depth
                     || child.propertyPath.StartsWith(prop.propertyPath + ".", System.StringComparison.Ordinal);
-                if (!inside && SerializedProperty.EqualContents(child, end)) break;
+                if (inside)
+                {
+                    own.Add(child.name);
+                    target[child.name] = SerializeProperty(child, detailed, walk);
+                    continue;
+                }
+                if (SerializedProperty.EqualContents(child, end)) break;
 
-                // The end skips hidden fields, so a hidden sibling is listed here too. Its own place comes later,
-                // so what this copy shows must not count as written out, and it must not replace a real field of the
-                // same name in which a repeated object was cut. Other fields are replaced, as they always were.
-                if (!inside && HasCut(target[child.name])) continue;
-                target[child.name] = SerializeProperty(child, detailed, inside ? walk : new ManagedReferenceWalk(walk));
+                // The end skips hidden fields, so a hidden field behind prop is listed here too. Its own place comes
+                // later, so what this copy shows must not count as written out. If it has the name of a field of prop,
+                // it used to replace that field. That answer stays as it was only where nothing is cut.
+                if (own.Contains(child.name) && walk.HasCut) continue;
+                JToken copy = SerializeProperty(child, detailed, new ManagedReferenceWalk(walk, child.propertyPath));
+                if (own.Contains(child.name)) walk.ReplaceIfNothingIsCut(target, child.name, copy);
+                else target[child.name] = copy;
             }
         }
 
-        private static bool HasCut(JToken value)
+        private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk)
         {
-            return value is JContainer container && container.DescendantsAndSelf().OfType<JObject>().Any(o =>
-                o.Count == 2 && o["_type"] != null && (o["_same_as"] != null || o["_truncated"] != null));
-        }
-
-        private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk = null)
-        {
-            walk = walk ?? new ManagedReferenceWalk();
             if (prop.isArray && prop.propertyType != SerializedPropertyType.String)
             {
                 JArray arr = new JArray();
