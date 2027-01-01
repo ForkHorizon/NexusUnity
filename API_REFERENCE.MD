@@ -259,6 +259,8 @@ Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_proper
 
 `[SerializeReference]` objects are written out once per top-level field. Another place that points at the same object is `{"_type", "_same_as": "<property path of the first place>"}`, so circles end. After 20 objects inside each other the answer has `"_truncated": true`; to read on, pass the property path in `fields` of raw `inspect_component` or `component_values`. This holds for every method that returns serialized fields.
 
+`"_truncated": true` has a second cause, and then `"_reason": "answer_size"` stands next to it. Unity lists a hidden `[SerializeReference]` field a second time below the struct or object in front of it, so the same object can be repeated at every level. One answer spends about 500,000 characters on such repeated copies; after that they are cut. An object at its own place in the answer is never cut for this reason, so look for it there. An answer without repeated copies is not limited, whatever its size. The limit counts for the whole answer, also when it covers many fields or components.
+
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 

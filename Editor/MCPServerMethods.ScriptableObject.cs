@@ -33,6 +33,7 @@ namespace UnityMCP.Editor
             var sDefaults = new SerializedObject(defaults);
 
             JObject diffs = new JObject();
+            var budget = new AnswerBudget();
             SerializedProperty prop = sObj.GetIterator();
             bool enterChildren = true;
             while (prop.Next(enterChildren))
@@ -47,8 +48,8 @@ namespace UnityMCP.Editor
                 {
                     diffs[prop.name] = new JObject
                     {
-                        ["current"] = SerializeProperty(prop),
-                        ["default"] = SerializeProperty(propDefault)
+                        ["current"] = SerializeField(prop, false, budget),
+                        ["default"] = SerializeField(propDefault, false, budget)
                     };
                 }
             }
@@ -115,6 +116,7 @@ namespace UnityMCP.Editor
             var sObjB = new SerializedObject(soB);
 
             JObject diffs = new JObject();
+            var budget = new AnswerBudget();
             JArray identical = new JArray();
 
             SerializedProperty propA = sObjA.GetIterator();
@@ -131,8 +133,8 @@ namespace UnityMCP.Editor
                 {
                     diffs[propA.name] = new JObject
                     {
-                        ["a"] = SerializeProperty(propA),
-                        ["b"] = SerializeProperty(propB)
+                        ["a"] = SerializeField(propA, false, budget),
+                        ["b"] = SerializeField(propB, false, budget)
                     };
                 }
                 else
@@ -154,7 +156,8 @@ namespace UnityMCP.Editor
         {
             var so = GetScriptableObject(p);
             bool detailed = p["detailed"]?.Value<bool>() ?? false;
-            return ReadAssetFields(so, detailed, (prop, d) => SerializeProperty(prop, d));
+            var budget = new AnswerBudget();
+            return ReadAssetFields(so, detailed, (prop, d) => SerializeField(prop, d, budget));
         }
 
         /// <summary>All top-level fields of an asset as the answer of read_scriptable_object. <paramref name="read"/> is replaced in tests.</summary>

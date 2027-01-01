@@ -10,6 +10,28 @@ namespace UnityMCP.Editor
     {
         private const int MaxManagedReferenceDepth = 20;
 
+        /// <summary>
+        /// About how many characters one answer may spend on managed objects that it repeats. Unity lists a hidden
+        /// field a second time below the object in front of it, so an object can be written again at every level, and
+        /// each level doubles the answer. What is written at its own place, and the first such copy of an object, is
+        /// not counted and never cut, so an answer without repeats is not affected, whatever its size.
+        /// The value keeps an answer that used to reach hundreds of megabytes near one megabyte.
+        /// </summary>
+        private const int MaxRepeatedCharacters = 500000;
+
+        /// <summary>What one answer has spent on repeated objects. All fields and components of an answer share it.</summary>
+        internal sealed class AnswerBudget
+        {
+            private readonly long limit;
+            private long spent;
+
+            internal AnswerBudget(long limit = MaxRepeatedCharacters) => this.limit = limit;
+
+            internal bool IsUsedUp => spent >= limit;
+
+            internal void Spend(int characters) => spent += characters;
+        }
+
         /// <summary>What is known while one top-level property is written.</summary>
         private sealed class ManagedReferenceWalk
         {
@@ -20,10 +42,14 @@ namespace UnityMCP.Editor
 
             private readonly ManagedReferenceWalk top;
             private readonly List<(JObject Target, string Name, JToken Value)> replacements = new List<(JObject, string, JToken)>();
+            private readonly AnswerBudget budget;
+            private readonly HashSet<long> copied = new HashSet<long>();
+            private int openRepeats;
             private bool cut;
 
-            internal ManagedReferenceWalk()
+            internal ManagedReferenceWalk(AnswerBudget budget)
             {
+                this.budget = budget;
                 Shown = new Dictionary<long, string>();
                 Open = new List<string>();
                 top = this;
@@ -42,6 +68,37 @@ namespace UnityMCP.Editor
 
             internal void MarkCut() => top.cut = true;
 
+            /// <summary>True if this walk is a copy at a wrong place, and an earlier copy already wrote the object in full.</summary>
+            internal bool IsRepeat(long id) => this != top && top.copied.Contains(id);
+
+            internal bool BudgetIsUsedUp => top.budget.IsUsedUp;
+
+            internal void Enter(long id, string path, bool repeat)
+            {
+                Shown[id] = path;
+                Open.Add(path);
+                if (this != top) top.copied.Add(id);
+                if (repeat) top.openRepeats++;
+            }
+
+            internal void Leave(bool repeat)
+            {
+                Open.RemoveAt(Open.Count - 1);
+                if (repeat) top.openRepeats--;
+            }
+
+            /// <summary>Counts what was just written, if it is inside a repeated object.</summary>
+            internal void Count(SerializedProperty prop, JToken value, bool detailed)
+            {
+                if (top.openRepeats == 0) return;
+                const int shortValue = 16, wrapper = 80;
+                int length = prop.name.Length + ((value as JValue)?.Value is string text ? text.Length : shortValue);
+                if (value is JObject marker) length += ((string)(marker["_type"] as JValue))?.Length ?? 0;
+                if (value is JObject place) length += ((string)(place["_same_as"] as JValue))?.Length ?? 0;
+                if (detailed) length += wrapper + prop.type.Length + prop.displayName.Length + prop.tooltip.Length;
+                top.budget.Spend(length);
+            }
+
             internal void ReplaceIfNothingIsCut(JObject target, string name, JToken value) => top.replacements.Add((target, name, value));
 
             internal void Finish()
@@ -51,14 +108,20 @@ namespace UnityMCP.Editor
             }
         }
 
+        /// <summary>Writes one top-level property. Every property of the same answer gets the same <paramref name="budget"/>.</summary>
+        internal static JToken SerializeField(SerializedProperty prop, bool detailed, AnswerBudget budget)
+        {
+            var walk = new ManagedReferenceWalk(budget);
+            JToken answer = SerializeProperty(prop, detailed, walk);
+            walk.Finish();
+            return answer;
+        }
+
         private static JToken SerializeProperty(SerializedProperty prop, bool detailed = false, ManagedReferenceWalk walk = null)
         {
             if (walk == null)
             {
-                walk = new ManagedReferenceWalk();
-                JToken answer = SerializeProperty(prop, detailed, walk);
-                walk.Finish();
-                return answer;
+                return SerializeField(prop, detailed, new AnswerBudget());
             }
 
             JToken value = JValue.CreateNull();
@@ -86,6 +149,7 @@ namespace UnityMCP.Editor
                 default: value = SerializeComplexProperty(prop, detailed, walk); break;
             }
 
+            walk.Count(prop, value, detailed);
             if (detailed)
             {
                 return new JObject
@@ -120,10 +184,18 @@ namespace UnityMCP.Editor
                 return result;
             }
 
-            walk.Shown[id] = prop.propertyPath;
-            walk.Open.Add(prop.propertyPath);
+            bool repeat = walk.IsRepeat(id);
+            if (repeat && walk.BudgetIsUsedUp)
+            {
+                result["_truncated"] = true;
+                result["_reason"] = "answer_size";
+                walk.MarkCut();
+                return result;
+            }
+
+            walk.Enter(id, prop.propertyPath, repeat);
             AddChildren(result, prop, detailed, walk);
-            walk.Open.RemoveAt(walk.Open.Count - 1);
+            walk.Leave(repeat);
             return result;
         }
 

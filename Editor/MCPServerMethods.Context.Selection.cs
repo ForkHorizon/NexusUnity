@@ -49,8 +49,9 @@ namespace UnityMCP.Editor
         private static JArray SerializeSelectedComponents(GameObject go)
         {
             var components = new JArray();
+            var budget = new AnswerBudget();
             foreach (var component in go.GetComponents<Component>())
-                components.Add(component == null ? CreateMissingScriptSnapshot() : SerializeComponentSnapshot(component, true));
+                components.Add(component == null ? CreateMissingScriptSnapshot() : SerializeComponentSnapshot(component, true, budget));
             return components;
         }
 

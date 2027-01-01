@@ -21,6 +21,7 @@ namespace UnityMCP.Editor
             internal int Remaining = int.MaxValue;
             internal int Count;
             internal bool Truncated;
+            internal readonly AnswerBudget Budget = new AnswerBudget();
 
             internal SnapshotWalk WithMaxNodes(int maxNodes)
             {
@@ -119,7 +120,7 @@ namespace UnityMCP.Editor
                 node["active"] = go.activeSelf;
                 node["tag"] = go.tag;
                 node["layer"] = LayerMask.LayerToName(go.layer);
-                node["components"] = SerializeComponentSnapshots(go, walk.IncludeAllProperties);
+                node["components"] = SerializeComponentSnapshots(go, walk);
             }
 
             if (currentDepth < walk.MaxDepth)
@@ -150,7 +151,7 @@ namespace UnityMCP.Editor
             return components;
         }
 
-        private static JArray SerializeComponentSnapshots(GameObject go, bool includeAllProperties)
+        private static JArray SerializeComponentSnapshots(GameObject go, SnapshotWalk walk)
         {
             JArray componentNodes = new JArray();
             using (UnityEngine.Pool.ListPool<Component>.Get(out var comps))
@@ -158,13 +159,13 @@ namespace UnityMCP.Editor
                 go.GetComponents(comps);
                 foreach (var comp in comps)
                 {
-                    if (comp != null) componentNodes.Add(SerializeComponentSnapshot(comp, includeAllProperties));
+                    if (comp != null) componentNodes.Add(SerializeComponentSnapshot(comp, walk.IncludeAllProperties, walk.Budget));
                 }
             }
             return componentNodes;
         }
 
-        private static JObject SerializeComponentSnapshot(Component comp, bool includeAllProperties)
+        private static JObject SerializeComponentSnapshot(Component comp, bool includeAllProperties, AnswerBudget budget = null)
         {
             var type = comp.GetType();
             JObject obj = new JObject
@@ -177,13 +178,14 @@ namespace UnityMCP.Editor
 
             if (includeAllProperties)
             {
+                budget ??= new AnswerBudget();
                 var so = new SerializedObject(comp);
                 var prop = so.GetIterator();
                 bool enterChildren = true;
                 while (prop.Next(enterChildren))
                 {
                     enterChildren = false;
-                    obj[prop.name] = SerializeProperty(prop, false);
+                    obj[prop.name] = SerializeField(prop, false, budget);
                 }
             }
             else

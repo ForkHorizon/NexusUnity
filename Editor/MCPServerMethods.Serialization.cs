@@ -37,12 +37,13 @@ namespace UnityMCP.Editor
             var so = new SerializedObject(obj);
             
             JObject result = new JObject();
+            var budget = new AnswerBudget();
             var prop = so.GetIterator();
             bool enterChildren = true;
             while (prop.Next(enterChildren))
             {
                 enterChildren = false;
-                result[prop.name] = SerializeProperty(prop, detailed);
+                result[prop.name] = SerializeField(prop, detailed, budget);
             }
 
             result["status"] = "Success";
