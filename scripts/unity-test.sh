@@ -62,7 +62,7 @@ stop_unity() {
   for _ in 1 2 3 4 5; do kill -0 "$UNITY_PID" 2>/dev/null || break; sleep 1; done
   kill -9 $pids 2>/dev/null || true
 }
-trap 'stop_unity; exit 130' INT TERM
+trap 'stop_unity; exit 130' INT TERM HUP
 
 # Waits for UNITY_PID and returns its exit code, or 124 after stopping it at a limit.
 watch_unity() {
