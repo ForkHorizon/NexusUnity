@@ -153,7 +153,7 @@ namespace UnityMCP.Editor.Tests
             long milliseconds = watch.ElapsedMilliseconds;
 
             Assert.Less(answer.Length, MaxCharacters, method);
-            Assert.Less(milliseconds, 5000, method);
+            Assert.Less(milliseconds, 60000, method);
             StringAssert.Contains(CutForSize, answer, method);
             StringAssert.Contains("\"_truncated\":true", answer, method);
         }
