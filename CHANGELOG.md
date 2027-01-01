@@ -25,6 +25,9 @@ All notable public changes to Nexus Unity are documented here.
 - `refresh_asset_database` (`refresh_assets`, `asset_manager` `refresh`) answers `status: "Refreshing"` in Edit Mode, with a `hint` and without `compiler_errors`, and readiness stays not-ready until the refresh, compile and reload are over. It used to answer `Success` before anything had happened. Call `unity_wait` after it. Inside `batch_execute` the refresh now runs after the whole batch.
 - `refresh_asset_database` returns `scenes` when the file of an open scene was changed outside Unity, and `status: "Partial"` when such an edit was not loaded (unsaved changes, or Play Mode). `unity_wait` with `condition: "compilation"`, `unity_write_and_compile` and the raw `is_editor_idle` return `scenes` with the result. A reload stays in the list, also over later refreshes and script reloads, until `unity_wait` or `unity_write_and_compile` has returned it.
 - `is_editor_idle`, `get_server_status.readiness`, `wait_for_editor_idle` and `wait_for_asset_import_idle` return `compile_failed`. `refresh_asset_database` returns it, with a sentence in `hint`, while the code is broken. In Play Mode its status is `Failed` with `code: "compile_errors"` instead of `Error`.
+- A call waits 40 seconds for Unity's main thread instead of 60. The error says what happened: `NOT applied` (never started, safe to send again) or `STILL RUNNING` (do not send again), with `code`, `outcome` and `retryable` in `error.data`. It replaces the text `Timeout waiting for Main Thread`. A call that takes 40 to 60 seconds now ends with `STILL RUNNING` instead of its result; it still finishes in Unity.
+- `unity_write_and_compile` writes no file and returns the timeout error when Unity is too busy to clear the old log entries first. Otherwise it could report the errors of an earlier compile as new ones.
+- The server reads the optional HTTP header `X-Nexus-Timeout-Ms`, the time the client will still wait.
 
 ### Deprecated
 - `capture_game_view_screenshot`: use the action `look`, or `nexus.capture_game_view`. It keeps working.
@@ -67,6 +70,8 @@ All notable public changes to Nexus Unity are documented here.
 - A refresh does not load the file of an open scene that is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes): Unity would show an empty scene, and the next save would destroy the file. The scene stays open and is reported as `reload_failed` with a `reason`. If the file looks cut off, the scene is loaded and the entry has a `warning`.
 - `set_sibling_index` marks the scene as changed and can be undone. Before, the new order was lost when the scene was loaded again.
 - Code that does not compile was reported as good. `unity_wait` with `compilation` now ends with `Failed` and `code: "compile_errors"` instead of `Ready`, `unity_wait` with `editor_idle` adds `compile_failed: true`, and `unity_write_and_compile` is `Failed` even if the log list is empty. Unity's own flag decides, so `clear_logs` no longer hides a broken compile. Run `Auto Setup` again after the update to get the new bridge.
+- A call that was reported as timed out no longer runs later. Before, it stayed in the queue, so an agent that sent it again applied the edit twice (#86). `create_empty` with a position now says that the object exists when only its transform timed out.
+- `run_tests_wait` goes on waiting while Unity's main thread is busy, instead of ending with an error. If Unity is too busy to read the previous results first, it starts no tests and says so; before, it could report the old results as the new ones.
 
 ## [1.7.0] - 2026-12-30
 

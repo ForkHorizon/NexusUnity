@@ -15,6 +15,7 @@ from .routes_base import (
     _compact,
     _compile_failed_keys,
     _dispatch,
+    _error_data,
     _error_object,
     _first_present,
     _invalid_action,
@@ -30,8 +31,8 @@ from .schemas import MCP_TOOLS
 def _poll_test_results(
     start_time: float, timeout: float, poll_interval: float, prev_time: str | None, result_path: str | None
 ) -> tuple[JsonRpcResponse | None, str | None]:
-    """Poll until new results appear; returns (response or None on timeout, last unreachable error)."""
-    last_unreachable: str | None = None
+    """Poll until new results appear; returns (response or None on timeout, last error it waited through)."""
+    last_error: str | None = None
     while time.time() - start_time < timeout:
         params = {"result_path": result_path} if result_path else {}
         current_resp = _transport.call_unity("get_test_results", params)
@@ -39,19 +40,21 @@ def _poll_test_results(
         if error:
             message = str(error.get("message", ""))
             # The package tests stop and restart the server, and a run can trigger a domain reload,
-            # so the server drops out for a few seconds mid-run. Keep polling until the timeout.
-            if not message.startswith("Unity Server unreachable"):
-                return current_resp, last_unreachable
-            last_unreachable = message
+            # so the server drops out for a few seconds mid-run. A long test keeps the main thread busy.
+            # Keep polling until the timeout in both cases.
+            busy = _error_data(error).get("code") == "timeout"
+            if not busy and not message.startswith("Unity Server unreachable"):
+                return current_resp, last_error
+            last_error = message
         else:
             payload = _result_object(current_resp)
             if payload.get("status") == "Success" and payload.get("timestamp_utc") != prev_time:
                 test_results = dict(payload)
                 test_results["time_waited_seconds"] = round(time.time() - start_time, 2)
-                return {"result": test_results}, last_unreachable
+                return {"result": test_results}, last_error
 
         time.sleep(poll_interval)
-    return None, last_unreachable
+    return None, last_error
 
 
 def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
@@ -63,6 +66,9 @@ def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
     start_time = time.time()
 
     prev_resp = _transport.call_unity("get_test_results")
+    if _error_data(_error_object(prev_resp)).get("code") == "timeout":
+        # Without the old time stamp the first poll would report the old results as the new ones.
+        return prev_resp
     prev_payload = _result_object(prev_resp)
     prev_time = prev_payload.get("timestamp_utc") if prev_payload.get("status") == "Success" else None
 
@@ -76,7 +82,7 @@ def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
         return {"result": trigger_payload}
 
     result_path = trigger_payload.get("result_path")
-    polled, last_unreachable = _poll_test_results(start_time, timeout, poll_interval, prev_time, result_path)
+    polled, last_error = _poll_test_results(start_time, timeout, poll_interval, prev_time, result_path)
     if polled is not None:
         return polled
 
@@ -88,8 +94,8 @@ def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
     }
     if isinstance(result_path, str):
         timeout_result["result_path"] = result_path
-    if last_unreachable:
-        timeout_result["last_error"] = last_unreachable
+    if last_error:
+        timeout_result["last_error"] = last_error
     return {"result": timeout_result}
 
 
@@ -208,7 +214,10 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
         return _invalid_params(f"{problem} NOT applied: no file was written.")
     confirm = args.get("confirm", True)
     start_time: float = time.time()
-    _transport.call_unity("clear_logs")
+    clear_resp = _transport.call_unity("clear_logs")
+    if _error_data(_error_object(clear_resp)).get("outcome") == "not_applied":
+        # Nothing is written yet, and the errors of an earlier compile would be reported as new ones.
+        return clear_resp
 
     write_errors: list[JsonObject] = []
     for file_info in files:
