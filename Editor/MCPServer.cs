@@ -136,12 +136,6 @@ namespace UnityMCP.Editor
             _port = _cliPortOverride ?? MCPSettings.Port;
 
             if (AutoStartWanted) ScheduleAutoStart();
-
-            #if UNITY_EDITOR_OSX
-            _postCompileFramesToWait = 15;
-            EditorApplication.update -= HandlePostCompileFocusReturn;
-            EditorApplication.update += HandlePostCompileFocusReturn;
-            #endif
         }
 
         // Idempotent (unsubscribe-then-subscribe) so it is safe to call on every
@@ -190,30 +184,6 @@ namespace UnityMCP.Editor
 
         internal static bool ShouldAutoStart(bool isImportWorker, bool startWanted, ServerState state) =>
             !isImportWorker && startWanted && state != ServerState.Running && state != ServerState.Starting;
-
-        /// <summary>Decides whether the remembered app gets the focus back after a script load.</summary>
-        // Never around a Play start: the game would lose focus in its first frames, and games
-        // that pause on focus loss would pause themselves.
-        internal static bool ShouldReturnFocus(bool playIsStartingOrRunning, string storedApp) =>
-            !playIsStartingOrRunning && !string.IsNullOrEmpty(storedApp);
-
-        #if UNITY_EDITOR_OSX
-        private static int _postCompileFramesToWait = 15;
-        private static void HandlePostCompileFocusReturn()
-        {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-            _postCompileFramesToWait--;
-            if (_postCompileFramesToWait <= 0)
-            {
-                EditorApplication.update -= HandlePostCompileFocusReturn;
-                // isPlaying can still be false while Play is starting.
-                if (ShouldReturnFocus(EditorApplication.isPlayingOrWillChangePlaymode, AppNapBypass.PreviousApp))
-                    AppNapBypass.ReturnToPreviousApp();
-                else
-                    AppNapBypass.ForgetPreviousApp();
-            }
-        }
-        #endif
 
         /// <summary>
         /// Gets the port the server binds or attached to. Tests set it to a free loopback port before <see cref="Start"/>
