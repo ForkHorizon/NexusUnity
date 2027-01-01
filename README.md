@@ -101,7 +101,7 @@ PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and 
 
 C# script writes are guarded: `attach_script`, `write_file`, `write_files_batch`, and `unity_write_and_compile` require `confirm: true` when they write `.cs` files and trigger Unity compilation.
 
-Raw `batch_execute` is capped at 50 requests and rejects nested `batch_execute` calls.
+Raw `batch_execute` is capped at 50 requests, counts errors inside the batch, and rejects nested `batch_execute` calls.
 
 Fast-path health calls (`get_server_status`, `attach_existing_session`, `wait_for_asset_import_idle`, and `wait_for_editor_idle`) read one published readiness snapshot so they can run on the listener thread. The snapshot includes `ready`, `reason`, and `epoch` (`compile`, `reload`). A wait returns `Reloading` when a domain reload is armed; the bridge re-polls after reconnect.
 
@@ -165,7 +165,7 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 
 - `unity_write_and_compile`: write files, wait for Unity reload, and return compiler errors.
 - `unity_scene_manager`: create, open, save, and list scenes, including raw-action aliases like `list_scenes`.
-- `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
+- `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects. Its action `batch` runs up to 50 edits in one call.
 - `unity_component_manager`: add, inspect, read single fields, update, and remove components.
 - `unity_asset_manager`: search, import, refresh, read and update data assets, and manage prefab assets.
 - `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).

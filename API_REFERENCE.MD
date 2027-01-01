@@ -167,7 +167,7 @@ Schema compatibility notes:
 - `ui_click` / `unity_ui_click`
 - `ui_input_text` / `unity_ui_input_text`
 
-`batch_execute` accepts at most 50 requests and rejects nested `batch_execute` calls. Asynchronous methods (`capture_game_view_screenshot`, `nexus.capture_game_view`) cannot run inside a batch and return an error asking you to call them directly.
+`batch_execute` accepts at most 50 requests and rejects nested `batch_execute` calls. The answer has `results` (one entry per request) and `status` (`Success`, `Partial`), `applied`, `failed`, `skipped`, `failed_indexes`. A request failed if it threw, or if its answer says so (`Failed`, `Error`, `Partial`, `ok: false`, …). Optional `on_error`: `stop` or `continue`; then no request starts after 30 seconds, less if the batch had to wait, and `code` is `timeout` when this limit ended the batch. If too little time is left to start, `status` is `Failed` with `code: "busy"` and nothing ran. A client that sends `X-Nexus-Timeout-Ms` below about 17000 always gets `busy` with `on_error`: leave out one of the two. Without `on_error` every request runs. Asynchronous methods (`capture_game_view_screenshot`, `nexus.capture_game_view`) cannot run inside a batch and return an error asking you to call them directly.
 
 ### Screenshot results
 
@@ -224,11 +224,31 @@ Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`
 `create` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 
 ### `unity_hierarchy_manager`
-Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `get`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`.
+Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `get`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`, `batch`.
 
 Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_empty`. `create_primitive` accepts `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`; Vector3 fields accept either object or array form.
 
 `get` reads one GameObject: `data` has `name`, `instance_id`, `transform` (position and rotation in world space, local scale), a short list of `components`, and `children` (the direct children with `name`, `instance_id` and `active`).
+
+`batch` runs up to 50 calls in one request, in order. `operations` is a list of 1 to 50 objects; each has `tool` (with or without `unity_`) plus the arguments the tool takes in a single call. `on_error` is `stop` (default) or `continue`. Allowed are `hierarchy_manager` (except `batch`, `get`, and `create_empty` with a position, rotation or scale), `component_manager`, `invoke_method`, and `search_manager` with the strategy `path` or `regex`. All operations are checked before the first one runs; one that is not allowed refuses the whole batch, and nothing is changed. After a failure, earlier operations stay; there is no rollback. `results` has one row per operation that ran: `index`, `ok`, then `result` for a read, `instance_id` and other keys of the answer for a write, or `error` for a failure. A failed row with an `instance_id` means that the object exists: repair it by this id, do not create it again.
+
+```json
+{"action": "batch", "operations": [
+  {"tool": "hierarchy_manager", "action": "create_empty", "name": "Lamp"},
+  {"tool": "hierarchy_manager", "action": "set_active", "instance_id": -1202, "active": true},
+  {"tool": "hierarchy_manager", "action": "create_empty", "name": "Table"}]}
+```
+
+If no object has the id `-1202`, the answer is:
+
+```json
+{"status": "Partial", "applied": 1, "failed": 1, "skipped": 1, "failed_indexes": [1],
+ "code": "partial", "outcome": "partial", "retryable": false,
+ "message": "Operation 1 failed, see its entry in results; it may have been applied in part. Applied and kept: operation 0. Not run: operation 2. Correct operation 1, then send only operations 1-2 again.",
+ "results": [
+   {"index": 0, "ok": true, "instance_id": -1200},
+   {"index": 1, "ok": false, "error": "Object not found"}]}
+```
 
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.

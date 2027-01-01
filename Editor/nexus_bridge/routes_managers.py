@@ -125,15 +125,17 @@ _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
 }
 
 
+_HIERARCHY_ALIASES = {
+    "create": "create_empty",
+    "create_gameobject": "create_empty",
+    "create_game_object": "create_empty",
+    "rename": "set_name",
+    "transform": "set_transform",
+}
+
+
 def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
-    aliases = {
-        "create": "create_empty",
-        "create_gameobject": "create_empty",
-        "create_game_object": "create_empty",
-        "rename": "set_name",
-        "transform": "set_transform",
-    }
-    action = _alias(args.get("action"), aliases)
+    action = _alias(args.get("action"), _HIERARCHY_ALIASES)
     if action == "get":
         return _route_get(args)
     created = _dispatch_hierarchy_create(action, args)
@@ -160,6 +162,7 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
             "set_active",
             "set_parent",
             "set_sibling_index",
+            "batch",
         ],
     )
 

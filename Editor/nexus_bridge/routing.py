@@ -7,7 +7,7 @@ call to the appropriate Unity JSON-RPC method via :func:`.client.call_unity`.
 
 from __future__ import annotations
 
-from . import _transport
+from . import _transport, routes_managers
 from .routes_base import (  # noqa: F401
     JsonObject,
     JsonRpcResponse,
@@ -22,6 +22,7 @@ from .routes_base import (  # noqa: F401
     _transform_params,
     agent_error,
 )
+from .routes_batch import route_hierarchy_tool
 from .routes_editor import (  # noqa: F401
     _poll_test_results,
     _route_editor_controller,
@@ -34,13 +35,15 @@ from .routes_editor import (  # noqa: F401
 from .routes_managers import (
     _route_asset_manager,
     _route_component_manager,
-    _route_hierarchy_manager,
     _route_lint_project,
     _route_scene_manager,
     _route_search_manager,
 )
 from .routes_playerprefs import _route_playerprefs_manager
 from .routes_ui import _route_ui_automation
+
+# Not used here any more; a test reads the name from this module.
+_route_hierarchy_manager = routes_managers._route_hierarchy_manager
 
 _HANDLERS = {
     "tools/list": _route_list_tools,
@@ -49,7 +52,7 @@ _HANDLERS = {
     "write_and_compile": _route_write_and_compile,
     "apply_code_change": _route_write_and_compile,
     "scene_manager": _route_scene_manager,
-    "hierarchy_manager": _route_hierarchy_manager,
+    "hierarchy_manager": route_hierarchy_tool,
     "component_manager": _route_component_manager,
     "search_manager": _route_search_manager,
     "asset_manager": _route_asset_manager,
