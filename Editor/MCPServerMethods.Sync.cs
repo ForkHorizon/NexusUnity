@@ -29,7 +29,11 @@ namespace UnityMCP.Editor
 
         private static JToken IsEditorIdle(JToken p)
         {
-            return EditorReadiness.BuildEditorIdle(EditorReadiness.Published);
+            if ((p as JObject)?["delivered_scenes"] is JArray delivered) OpenSceneFiles.MarkDelivered(delivered);
+            JObject answer = EditorReadiness.BuildEditorIdle(EditorReadiness.Published);
+            JArray scenes = OpenSceneFiles.LastReport;
+            if (scenes.Count > 0) answer["scenes"] = scenes;
+            return answer;
         }
 
         private static JToken WaitForAssetImportIdle(JToken p)

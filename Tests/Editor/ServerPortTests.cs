@@ -244,5 +244,76 @@ namespace UnityMCP.Editor.Tests
             Assert.IsFalse((bool)isProbe.Invoke(null, new object[] { "{\"method\":\"capture_game_view_screenshot\",\"params\":{\"x\":\"get_server_status\"}}" }));
             Assert.IsFalse((bool)isProbe.Invoke(null, new object[] { "not json get_server_status" }));
         }
+
+        [Test]
+        public async Task Start_OffMainThread_IsQueuedOnTheUpdateLoop()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            int savedPort = MCPServer.Port;
+            try
+            {
+                if (MCPServer.State != ServerState.Stopped) MCPServer.Stop();
+                await Task.Delay(200);
+                int port = FreeLoopbackPort();
+                MCPServer.Port = port;
+
+                Assert.IsTrue(Task.Run(() => MCPServer.Start()).Wait(2000), "Start must return at once.");
+                // No await before this check: delayCall does run in a test run and would empty its list.
+                Assert.IsFalse(IsStartInDelayCall(), "delayCall does not run while Unity is in the background.");
+
+                for (int i = 0; i < 50 && MCPServer.State != ServerState.Running; i++) await Task.Delay(100);
+                Assert.AreEqual(ServerState.Running, MCPServer.State);
+                Assert.IsTrue(IsPortBusy(port), "Server should listen on its port.");
+            }
+            finally
+            {
+                // A Start that is still queued must run now, not later on the restored port.
+                EditorApplication.delayCall -= MCPServer.Start;
+                MCPServer.HandleMainThreadQueue();
+                MCPServer.Stop();
+                MCPServer.Port = savedPort;
+                LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        private static bool IsStartInDelayCall()
+        {
+            Delegate[] entries = EditorApplication.delayCall?.GetInvocationList() ?? Array.Empty<Delegate>();
+            return Array.Exists(entries, e => e.Method.Name == "Start" && e.Method.DeclaringType == typeof(MCPServer));
+        }
+
+        [Test]
+        public async Task TimeoutHeader_ShortensTheMainThreadWait()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            int savedPort = MCPServer.Port;
+            try
+            {
+                int port = await StartTestServerAsync();
+                string token = MCPServer.AuthToken;
+                Task<string> call = Task.Run(() => PostPingAsync(port, token, 3000));
+
+                // Blocks the main thread on purpose: with an await the Editor would empty the queue and the call would succeed.
+                Assert.IsTrue(call.Wait(10000), "The server must answer before the client gives up.");
+                var answer = Newtonsoft.Json.Linq.JObject.Parse(call.Result);
+                Assert.AreEqual("not_applied", answer.SelectToken("error.data.outcome")?.ToString(), call.Result);
+            }
+            finally
+            {
+                MCPServer.Stop();
+                MCPServer.Port = savedPort;
+                LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        private static async Task<string> PostPingAsync(int port, string token, int timeoutMs)
+        {
+            using var client = new System.Net.Http.HttpClient();
+            client.DefaultRequestHeaders.Add("X-Nexus-Unity-Token", token);
+            client.DefaultRequestHeaders.Add("X-Nexus-Timeout-Ms", timeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var body = new System.Net.Http.StringContent("{\"jsonrpc\":\"2.0\",\"method\":\"ping_main_thread\",\"id\":1}");
+            var response = await client.PostAsync($"http://127.0.0.1:{port}/", body).ConfigureAwait(false);
+            return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        }
     }
 }

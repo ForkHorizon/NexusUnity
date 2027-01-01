@@ -11,6 +11,7 @@ from .routes_base import (
     _apply_created_transform,
     _compact,
     _dispatch,
+    _error_object,
     _invalid_action,
     _transform_params,
 )
@@ -73,6 +74,39 @@ def _instance_call(method: str, *keys: str) -> ActionHandler:
     )
 
 
+def _unexpected_answer(method: str) -> JsonRpcResponse:
+    return {"error": {"code": -32000, "message": f"Unexpected answer from {method}. Nothing was changed."}}
+
+
+def _read_result(method: str, params: JsonObject) -> tuple[JsonObject, JsonRpcResponse | None]:
+    """Call a read method; returns its result object, or the error response to pass on."""
+    response = _transport.call_unity(method, params)
+    if not isinstance(response, dict):
+        return {}, _unexpected_answer(method)
+    if _error_object(response) is not None:
+        return {}, response
+    result = response.get("result")
+    return (result, None) if isinstance(result, dict) else ({}, _unexpected_answer(method))
+
+
+def _route_get(args: JsonObject) -> JsonRpcResponse:
+    """One GameObject plus its direct children; never half an answer with Success."""
+    params = {"instance_id": args.get("instance_id")}
+    found, failure = _read_result("get_game_object", params)
+    if failure is not None:
+        return failure
+    data = found.get("data")
+    if not isinstance(data, dict):
+        return _unexpected_answer("get_game_object")
+    listed, failure = _read_result("get_children", params)
+    if failure is not None:
+        return failure
+    children = listed.get("children")
+    if not isinstance(children, list):
+        return _unexpected_answer("get_children")
+    return {"result": {"status": "Success", "data": {**data, "children": children}}}
+
+
 _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
     "set_name": lambda args: _transport.call_unity(
         "set_property",
@@ -91,15 +125,19 @@ _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
 }
 
 
+_HIERARCHY_ALIASES = {
+    "create": "create_empty",
+    "create_gameobject": "create_empty",
+    "create_game_object": "create_empty",
+    "rename": "set_name",
+    "transform": "set_transform",
+}
+
+
 def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
-    aliases = {
-        "create": "create_empty",
-        "create_gameobject": "create_empty",
-        "create_game_object": "create_empty",
-        "rename": "set_name",
-        "transform": "set_transform",
-    }
-    action = _alias(args.get("action"), aliases)
+    action = _alias(args.get("action"), _HIERARCHY_ALIASES)
+    if action == "get":
+        return _route_get(args)
     created = _dispatch_hierarchy_create(action, args)
     if created is not None:
         return created
@@ -115,6 +153,7 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
             "create_game_object",
             "create_primitive",
             "create_hierarchy",
+            "get",
             "destroy",
             "duplicate",
             "rename",
@@ -123,7 +162,48 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
             "set_active",
             "set_parent",
             "set_sibling_index",
+            "batch",
         ],
+    )
+
+
+def _read_fields(args: JsonObject) -> JsonRpcResponse:
+    """Named fields under ``values``: a flat ``content`` key would pass for a finished MCP answer."""
+    fields = args.get("fields")
+    if not isinstance(fields, list) or not fields or not all(isinstance(name, str) and name for name in fields):
+        message = (
+            'read_fields needs fields: a list with at least one field name, for example ["m_Text"]. Nothing was read.'
+        )
+        return {"error": {"code": -32602, "message": message}}
+    params = {
+        "instance_id": args.get("instance_id"),
+        "component_name": args.get("component_name"),
+        "fields": fields,
+    }
+    values, failure = _read_result("component_values", params)
+    if failure is not None:
+        return failure
+    result: JsonObject = {"status": "Success", "values": values}
+    unreadable = [name for name in dict.fromkeys(fields) if name not in values]
+    if unreadable:
+        result["unreadable_fields"] = unreadable
+    return {"result": result}
+
+
+def _set_property(args: JsonObject) -> JsonRpcResponse:
+    """One field: of the named component through update_component, or of the object itself."""
+    name = args.get("property_name")
+    if not isinstance(name, str) or not name:
+        return {"error": {"code": -32602, "message": "set_property needs property_name. Nothing was changed."}}
+    if "value" not in args:
+        message = "set_property needs value. Send null to clear a reference. Nothing was changed."
+        return {"error": {"code": -32602, "message": message}}
+    target: JsonObject = {"instance_id": args.get("instance_id")}
+    component_name = args.get("component_name")
+    if component_name is None or component_name == "":
+        return _transport.call_unity("set_property", {**target, "property_name": name, "value": args["value"]})
+    return _transport.call_unity(
+        "update_component", {**target, "component_name": component_name, "properties": {name: args["value"]}}
     )
 
 
@@ -131,9 +211,10 @@ _COMPONENT_ACTIONS: dict[str, ActionHandler] = {
     "add": _instance_call("add_component", "component_name"),
     "remove": _instance_call("remove_component", "component_name"),
     "inspect": _instance_call("inspect_component", "component_name"),
+    "read_fields": _read_fields,
     "get_schema": _instance_call("get_component_schema", "component_name"),
     "update_properties": _instance_call("update_component", "component_name", "properties"),
-    "set_property": _instance_call("set_property", "property_name", "value"),
+    "set_property": _set_property,
     "set_enabled": _instance_call("set_enabled", "component_name", "enabled"),
 }
 
@@ -211,9 +292,24 @@ def _path_call(method: str) -> ActionHandler:
     return lambda args: _transport.call_unity(method, {"path": args.get("path")})
 
 
+def _read_asset(args: JsonObject) -> JsonRpcResponse:
+    """Read a data asset. A top-level ``content`` would pass for a finished MCP answer, so it moves aside."""
+    response = _transport.call_unity("read_scriptable_object", {"path": args.get("path")})
+    result = response.get("result") if isinstance(response, dict) else None
+    if not isinstance(result, dict) or "content" not in result:
+        return response
+    fields = dict(result)
+    moved = {**fields.pop("fields_with_reserved_names", {}), "content": fields.pop("content")}
+    return {**response, "result": {**fields, "fields_with_reserved_names": moved}}
+
+
 _ASSET_ACTIONS: dict[str, ActionHandler] = {
     "search": lambda args: _transport.call_unity("list_assets", {"filter": args.get("filter")}),
     "explore": _path_call("explore_asset"),
+    "read": _read_asset,
+    "update": lambda args: _transport.call_unity(
+        "update_scriptable_object", {"path": args.get("path"), "properties": args.get("properties")}
+    ),
     "create_material": lambda args: _transport.call_unity(
         "create_material",
         _compact(

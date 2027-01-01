@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from typing import Any
 
@@ -11,10 +13,17 @@ from .routes_base import (
     JsonObject,
     JsonRpcResponse,
     _compact,
+    _compile_failed_keys,
     _dispatch,
+    _error_data,
     _error_object,
+    _first_present,
     _invalid_action,
+    _invalid_params,
+    _number_error,
     _result_object,
+    agent_error,
+    json_type_name,
 )
 from .schemas import MCP_TOOLS
 
@@ -22,8 +31,8 @@ from .schemas import MCP_TOOLS
 def _poll_test_results(
     start_time: float, timeout: float, poll_interval: float, prev_time: str | None, result_path: str | None
 ) -> tuple[JsonRpcResponse | None, str | None]:
-    """Poll until new results appear; returns (response or None on timeout, last unreachable error)."""
-    last_unreachable: str | None = None
+    """Poll until new results appear; returns (response or None on timeout, last error it waited through)."""
+    last_error: str | None = None
     while time.time() - start_time < timeout:
         params = {"result_path": result_path} if result_path else {}
         current_resp = _transport.call_unity("get_test_results", params)
@@ -31,27 +40,35 @@ def _poll_test_results(
         if error:
             message = str(error.get("message", ""))
             # The package tests stop and restart the server, and a run can trigger a domain reload,
-            # so the server drops out for a few seconds mid-run. Keep polling until the timeout.
-            if not message.startswith("Unity Server unreachable"):
-                return current_resp, last_unreachable
-            last_unreachable = message
+            # so the server drops out for a few seconds mid-run. A long test keeps the main thread busy.
+            # Keep polling until the timeout in both cases.
+            busy = _error_data(error).get("code") == "timeout"
+            if not busy and not message.startswith("Unity Server unreachable"):
+                return current_resp, last_error
+            last_error = message
         else:
             payload = _result_object(current_resp)
             if payload.get("status") == "Success" and payload.get("timestamp_utc") != prev_time:
                 test_results = dict(payload)
                 test_results["time_waited_seconds"] = round(time.time() - start_time, 2)
-                return {"result": test_results}, last_unreachable
+                return {"result": test_results}, last_error
 
         time.sleep(poll_interval)
-    return None, last_unreachable
+    return None, last_error
 
 
 def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
-    timeout = args.get("timeout_seconds", 180)
-    poll_interval = args.get("poll_interval_seconds", 1.0)
+    number_error = _number_error(args, "timeout_seconds", "poll_interval_seconds")
+    if number_error is not None:
+        return number_error
+    timeout = _first_present(args.get("timeout_seconds"), 180)
+    poll_interval = _first_present(args.get("poll_interval_seconds"), 1.0)
     start_time = time.time()
 
     prev_resp = _transport.call_unity("get_test_results")
+    if _error_data(_error_object(prev_resp)).get("code") == "timeout":
+        # Without the old time stamp the first poll would report the old results as the new ones.
+        return prev_resp
     prev_payload = _result_object(prev_resp)
     prev_time = prev_payload.get("timestamp_utc") if prev_payload.get("status") == "Success" else None
 
@@ -65,7 +82,7 @@ def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
         return {"result": trigger_payload}
 
     result_path = trigger_payload.get("result_path")
-    polled, last_unreachable = _poll_test_results(start_time, timeout, poll_interval, prev_time, result_path)
+    polled, last_error = _poll_test_results(start_time, timeout, poll_interval, prev_time, result_path)
     if polled is not None:
         return polled
 
@@ -77,8 +94,8 @@ def _run_tests_wait(args: JsonObject) -> JsonRpcResponse:
     }
     if isinstance(result_path, str):
         timeout_result["result_path"] = result_path
-    if last_unreachable:
-        timeout_result["last_error"] = last_unreachable
+    if last_error:
+        timeout_result["last_error"] = last_error
     return {"result": timeout_result}
 
 
@@ -102,6 +119,20 @@ def _compilation_result(status: str, ready: bool, reason: str, epoch: JsonObject
             "time_waited_seconds": round(time.time() - start_time, 2),
         }
     }
+
+
+def _scene_report(source: JsonObject) -> JsonObject:
+    """What the refreshes did with open scenes that were changed on disk, ready to be added to an answer."""
+    scenes = source.get("scenes")
+    return {"scenes": scenes} if isinstance(scenes, list) and scenes else {}
+
+
+def _scenes_delivered(answer: JsonRpcResponse) -> JsonRpcResponse:
+    """Tell Unity which scene entries this answer carries, so that it reports each one once. Unity keeps all others."""
+    report = _scene_report(_result_object(answer))
+    if report:
+        _transport.call_unity("is_editor_idle", {"delivered_scenes": report["scenes"]})
+    return answer
 
 
 def _readiness_cycle_finished(
@@ -145,8 +176,13 @@ def _wait_for_compilation(timeout: float, start_time: float | None = None) -> Js
             saw_blocked = True
             time.sleep(_READINESS_POLL_SECONDS)
             continue
-        if _readiness_cycle_finished(baseline_compile, baseline_reload, payload, saw_blocked):
-            return _compilation_result("Ready", True, last_reason, epoch, start_time)
+        # Broken code is a finished state: Unity is ready and no reload will come, so no new epoch is needed.
+        broken = _compile_failed_keys(payload)
+        if broken or _readiness_cycle_finished(baseline_compile, baseline_reload, payload, saw_blocked):
+            answer = _compilation_result("Failed" if broken else "Ready", not broken, last_reason, epoch, start_time)
+            answer["result"].update({**broken, "code": "compile_errors"} if broken else {})
+            answer["result"].update(_scene_report(payload))
+            return answer
         saw_blocked = True
         time.sleep(_READINESS_POLL_SECONDS)
     return _compilation_result("Timeout", False, last_reason, last_epoch, start_time)
@@ -156,11 +192,32 @@ def _route_list_tools(_: JsonObject) -> JsonRpcResponse:
     return {"result": {"tools": MCP_TOOLS}}
 
 
+def _files_problem(files: Any) -> str | None:
+    """The first wrong shape in ``files`` of write_and_compile, or None when all entries can be sent."""
+    if not isinstance(files, list):
+        return f"'files' must be an array, got {json_type_name(files)}."
+    for index, entry in enumerate(files):
+        if not isinstance(entry, dict):
+            return f"files[{index}] must be an object, got {json_type_name(entry)}."
+        path, content = entry.get("path"), entry.get("content")
+        if not isinstance(path, str) or not path:
+            return f"files[{index}].path must be a non-empty string, got {json_type_name(path)}."
+        if not isinstance(content, str):
+            return f"files[{index}].content must be a string, got {json_type_name(content)}."
+    return None
+
+
 def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
-    files = args.get("files", [])
+    files: Any = args.get("files")
+    problem = _files_problem(files)
+    if problem is not None:
+        return _invalid_params(f"{problem} NOT applied: no file was written.")
     confirm = args.get("confirm", True)
     start_time: float = time.time()
-    _transport.call_unity("clear_logs")
+    clear_resp = _transport.call_unity("clear_logs")
+    if _error_data(_error_object(clear_resp)).get("outcome") == "not_applied":
+        # Nothing is written yet, and the errors of an earlier compile would be reported as new ones.
+        return clear_resp
 
     write_errors: list[JsonObject] = []
     for file_info in files:
@@ -170,7 +227,7 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
         )
         write_error = _error_object(write_resp)
         if write_error is not None:
-            write_errors.append({"path": file_info["path"], "error": write_error})
+            write_errors.append({"path": file_info["path"], "error": agent_error(write_error)})
 
     if write_errors:
         return {"result": {"status": "Failed", "message": "Failed to write some files", "errors": write_errors}}
@@ -181,7 +238,7 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
     time_waited: float = wait_result["time_waited_seconds"]
 
     compiler_errors: list[JsonObject] = []
-    if wait_status == "Ready":
+    if wait_status in ("Ready", "Failed"):
         log_resp = _transport.call_unity("read_logs", {"count": 200})
         log_payload = _result_object(log_resp)
         if log_resp and "result" in log_resp:
@@ -190,13 +247,21 @@ def _route_write_and_compile(args: JsonObject) -> JsonRpcResponse:
                 if entry_type in ["error", "exception", "assert"]:
                     compiler_errors.append(log_entry)
 
-    return {
+    failure: JsonObject = {}
+    if wait_status == "Failed":
+        failure = _compact(
+            {"code": wait_result.get("code"), "hint": None if compiler_errors else wait_result.get("hint")}
+        )
+    answer: JsonRpcResponse = {
         "result": {
             "status": "Failed" if compiler_errors else wait_status,
             "time_waited_seconds": time_waited,
             "compiler_errors": compiler_errors,
+            **failure,
+            **_scene_report(wait_result),
         }
     }
+    return _scenes_delivered(answer)
 
 
 def _call(method: str) -> ActionHandler:
@@ -220,6 +285,128 @@ def _run_tests_wait_action(args: JsonObject) -> JsonRpcResponse:
     return _run_tests_wait(args)
 
 
+def _empty_logs_hint(text: str, is_type: bool) -> str:
+    """Say why a filtered read_logs found nothing, so that "no entries" is not taken for "no errors"."""
+    if is_type:
+        reason = f"No entry has the type '{text}'. error, exception, warning and log are separate types."
+    else:
+        reason = f"No entry contains '{text}'. The filter is plain text, not a regex, and case-sensitive."
+    return f"{reason} Entries from before the last script reload or clear_logs are gone."
+
+
+def _read_logs(args: JsonObject) -> JsonRpcResponse:
+    """Read the console; ``filter`` is a log type or a text, and the server applies it before ``count``."""
+    count = args.get("count")
+    params: JsonObject = {"count": 100 if count is None else count}
+    text = args.get("filter")
+    if text is None or text == "":
+        return _transport.call_unity("read_logs", params)
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
+        text = str(text)
+    if not isinstance(text, str):
+        return {"error": {"code": -32602, "message": "filter must be text. Nothing was read."}}
+    is_type = text.lower() in ("error", "exception", "warning", "log")
+    params["filter_type" if is_type else "search_text"] = text
+    response = _transport.call_unity("read_logs", params)
+    result = _result_object(response)
+    if isinstance(params["count"], int) and params["count"] > 0 and result.get("logs") == []:
+        result["hint"] = _empty_logs_hint(text, is_type)
+    return response
+
+
+_LOOK_DEFAULT_EDGE = 768
+_LOOK_MAX_EDGE = 1568
+_NO_IMAGE = "The capture returned no image."
+_GAME_VIEW_CLOSED = "Game View window not found or not open."
+_OPEN_GAME_VIEW = (
+    'Open it with unity_editor_controller(action="menu", item_path="Window/General/Game"), then call again.'
+)
+_STALE_PICTURE = (
+    "No picture: in Edit Mode Unity does not redraw the Game view while another app is in front, so the picture "
+    'would show an old state. Call unity_editor_controller(action="play", state=true), then '
+    'unity_wait(condition="play_mode", state=true); both work in the background. Then look again.'
+)
+
+
+def _is_whole_view(instance_id: Any) -> bool:
+    """True if no object is named; 0 means "no object" on the server. ``False == 0`` in Python, so check the type."""
+    return instance_id is None or (type(instance_id) in (int, str) and instance_id in ("", 0, "0"))
+
+
+def _look_object(args: JsonObject) -> JsonObject:
+    """The one object to crop to, as the server takes it: ``target`` for a scene path, else ``instance_id``."""
+    target, instance_id = args.get("target"), args.get("instance_id")
+    if target is None or target == "":
+        if instance_id is None or instance_id == "":
+            return {}
+        if not isinstance(instance_id, str):
+            return {"instance_id": instance_id}
+        if re.fullmatch(r"-?[0-9]+", instance_id):
+            return {"instance_id": int(instance_id)}
+        target = instance_id
+    return {"target": target.removeprefix("/") if isinstance(target, str) else target}
+
+
+def _look_params(args: JsonObject) -> JsonObject:
+    edge = args.get("max_dimension")
+    if edge is None:
+        edge = _LOOK_DEFAULT_EDGE
+    elif isinstance(edge, int) and not isinstance(edge, bool) and not 1 <= edge <= _LOOK_MAX_EDGE:
+        edge = _LOOK_MAX_EDGE
+    delivery = args.get("delivery")
+    return {"delivery": "base64" if delivery is None else delivery, "max_dimension": edge, **_look_object(args)}
+
+
+def _look_error(message: str, code: str, retryable: bool) -> JsonRpcResponse:
+    return {"error": {"code": -32000, "message": message, "data": {"code": code, "retryable": retryable}}}
+
+
+def _look_failure(error: Any) -> JsonRpcResponse:
+    """Turn the ``error`` of a failed envelope into a JSON-RPC error that names the next step."""
+    error = error if isinstance(error, dict) else {}
+    message = error.get("message") or _NO_IMAGE
+    hint = _OPEN_GAME_VIEW if message == _GAME_VIEW_CLOSED else error.get("hint")
+    text = f"{message} {hint}" if hint else message
+    return _look_error(text, error.get("code") or "capture_failed", error.get("retryable") or False)
+
+
+def _look_answer(data: JsonObject, as_file: bool) -> JsonRpcResponse:
+    image = data.get("file_path" if as_file else "base64")
+    if not image:
+        return _look_error(_NO_IMAGE, "capture_failed", True)
+    facts = {key: data[key] for key in ("width", "height", "source", "is_playing") if key in data}
+    if as_file:
+        return {"result": {"file_path": image, **facts}}
+    mime_type = "image/png" if data.get("encoding") == "png" else "image/jpeg"
+    return {
+        "content": [
+            {"type": "image", "data": image, "mimeType": mime_type},
+            {"type": "text", "text": json.dumps(facts, separators=(",", ":"))},
+        ]
+    }
+
+
+def _route_look(args: JsonObject) -> JsonRpcResponse:
+    """A current picture of the Game view, or an error; never a picture that may show an old state."""
+    if args.get("target") not in (None, "") and not _is_whole_view(args.get("instance_id")):
+        message = "Pass instance_id or target, not both. Nothing was captured."
+        return {"error": {"code": -32602, "message": message}}
+
+    params = _look_params(args)
+    response = _transport.call_unity("nexus.capture_game_view", params)
+    if _error_object(response) is not None:
+        return response
+    envelope = _result_object(response)
+    if envelope.get("ok") is False:
+        return _look_failure(envelope.get("error"))
+
+    data = envelope.get("data")
+    data = data if isinstance(data, dict) else {}
+    if data.get("may_be_stale"):
+        return _look_error(_STALE_PICTURE, "capture_failed", False)
+    return _look_answer(data, params["delivery"] == "file")
+
+
 _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     "undo": _call("undo"),
     "redo": _call("redo"),
@@ -231,7 +418,7 @@ _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     ),
     "step": _call("step_frame"),
     "menu": lambda args: _transport.call_unity("execute_menu_item", {"item_path": args.get("item_path")}),
-    "read_logs": lambda args: _transport.call_unity("read_logs", {"count": args.get("count", 100)}),
+    "read_logs": _read_logs,
     "clear_logs": _call("clear_logs"),
     "get_state": _call("get_editor_state"),
     "get_server_status": _call("get_server_status"),
@@ -245,6 +432,7 @@ _EDITOR_ACTIONS: dict[str, ActionHandler] = {
     "run_tests_wait": _run_tests_wait_action,
     "get_tool_usage_stats": _call("get_tool_usage_stats"),
     "reset_tool_usage_stats": _call("reset_tool_usage_stats"),
+    "look": _route_look,
 }
 
 
@@ -256,59 +444,41 @@ def _route_editor_controller(args: JsonObject) -> JsonRpcResponse:
     return _invalid_action(action, list(_EDITOR_ACTIONS))
 
 
-def _is_condition_ready(condition: str, target_state: bool) -> bool:
+def _is_condition_ready(condition: str, target_state: bool) -> JsonObject | None:
+    """The answer of Unity that meets the condition; None if it does not, or if there is no answer."""
     if condition == "play_mode":
-        resp = _transport.call_unity("get_editor_state")
-        state = _result_object(resp)
-        return bool(resp and "result" in resp and state.get("is_playing") == target_state)
+        state = _result_object(_transport.call_unity("get_editor_state"))
+        return state if state and state.get("is_playing") == target_state else None
     if condition == "import":
-        resp = _transport.call_unity("is_asset_import_idle")
-        state = _result_object(resp)
-        return bool(resp and "result" in resp and state.get("is_idle"))
+        state = _result_object(_transport.call_unity("is_asset_import_idle"))
+        return state if state.get("is_idle") else None
     if condition == "editor_idle":
-        resp = _transport.call_unity("is_editor_idle")
-        state = _result_object(resp)
-        return bool(resp and "result" in resp and state.get("is_idle"))
-    return False
+        state = _result_object(_transport.call_unity("is_editor_idle"))
+        return state if state.get("is_idle") else None
+    return None
 
 
-def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, target_state: bool) -> str:
+def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, target_state: bool) -> JsonObject:
     while time.time() - start_time < timeout:
-        if _is_condition_ready(condition, target_state):
-            return "Ready"
+        state = _is_condition_ready(condition, target_state)
+        if state is not None:
+            return {"status": "Ready", **_compile_failed_keys(state)}
         time.sleep(1.0)
-    return "Timeout"
+    return {"status": "Timeout"}
 
 
 def _route_wait(args: JsonObject) -> JsonRpcResponse:
+    number_error = _number_error(args, "timeout_seconds")
+    if number_error is not None:
+        return number_error
     condition: Any = args.get("condition")
-    timeout: float = args.get("timeout_seconds", 60)
+    timeout: float = _first_present(args.get("timeout_seconds"), 60)
     start_time: float = time.time()
 
     if condition == "compilation":
-        return _wait_for_compilation(timeout=timeout, start_time=start_time)
+        return _scenes_delivered(_wait_for_compilation(timeout=timeout, start_time=start_time))
     if condition in ("play_mode", "import", "editor_idle"):
         target_state = args.get("state", True)
-        status = _wait_for_condition_loop(condition, timeout, start_time, target_state)
-        return {"result": {"status": status, "time_waited_seconds": round(time.time() - start_time, 2)}}
+        answer = _wait_for_condition_loop(condition, timeout, start_time, target_state)
+        return {"result": {**answer, "time_waited_seconds": round(time.time() - start_time, 2)}}
     return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle"])
-
-
-def _route_playerprefs_manager(args: JsonObject) -> JsonRpcResponse:
-    action = args.get("action")
-    if action == "get":
-        return _transport.call_unity(
-            "get_player_pref", _compact({"key": args.get("key"), "type": args.get("type", "string")})
-        )
-    if action == "set":
-        return _transport.call_unity(
-            "set_player_pref",
-            _compact({"key": args.get("key"), "value": args.get("value"), "type": args.get("type", "string")}),
-        )
-    if action == "delete":
-        return _transport.call_unity(
-            "delete_player_pref", _compact({"key": args.get("key"), "confirm": args.get("confirm")})
-        )
-    if action == "list":
-        return _transport.call_unity("list_player_prefs")
-    return _invalid_action(action, ["get", "set", "delete", "list"])

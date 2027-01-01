@@ -46,6 +46,8 @@ Compile and run EditMode tests in a throwaway project per Unity version (consume
 scripts/unity-test.sh [VERSION|all] [TEST_FILTER]
 ```
 
+It stops its own Unity above 8 GB of memory or after 30 minutes per version and fails. `NEXUS_TEST_MEMORY_GB` and `NEXUS_TEST_TIMEOUT_MIN` change these limits; every run prints its time and peak memory.
+
 For Unity-facing behavior, also use the running test harness through MCP tools such as `unity_wait`, `unity_lint_project`, and `unity_editor_controller`.
 
 Clean generated Python caches before validation if needed; `__pycache__` or `*.pyc` files are not part of package changes.

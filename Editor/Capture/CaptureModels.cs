@@ -74,6 +74,12 @@ namespace UnityMCP.Editor.Capture
         /// <summary>Gets or sets a semantic source label such as <c>game_view</c>.</summary>
         public string Source { get; set; }
 
+        /// <summary>Gets or sets whether the picture may show an old state, because Unity did not redraw the Game View.</summary>
+        public bool MayBeStale { get; set; }
+
+        /// <summary>Gets or sets whether the Editor was in Play Mode when the picture was taken.</summary>
+        public bool IsPlaying { get; set; }
+
         /// <summary>Gets or sets optional stage timings when telemetry was requested.</summary>
         public CaptureTimings Timings { get; set; }
     }

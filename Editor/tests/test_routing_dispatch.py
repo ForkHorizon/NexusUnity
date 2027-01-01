@@ -161,6 +161,148 @@ class RouteHandlerTests(unittest.TestCase):
             mock_call_unity.call_args_list,
         )
 
+    def test_asset_read_and_update_route_to_scriptable_object_methods(self) -> None:
+        path = "Assets/Levels.asset"
+        properties = {"levels.Array.data[1].stones": 7, "price": None}
+        answer: dict[str, Any] = {"result": {"status": "Partial", "errors": [{"field": "price", "error": "no"}]}}
+
+        for args, method in (
+            ({"path": path}, "read_scriptable_object"),
+            ({"path": path, "properties": properties}, "update_scriptable_object"),
+        ):
+            with (
+                self.subTest(method=method),
+                patch("nexus_bridge._transport.call_unity", return_value=answer) as mock_call_unity,
+            ):
+                action = method.split("_")[0]
+                self.assertEqual(answer, routing.route_tool("asset_manager", {"action": action, **args}))
+                mock_call_unity.assert_called_once_with(method, args)
+
+    def test_asset_read_keeps_a_field_named_content_out_of_the_top_level(self) -> None:
+        error: dict[str, Any] = {"error": {"code": -32000, "message": "ScriptableObject not found"}}
+        fields = {"status": "Success", "content": "Hello"}
+        cases: list[tuple[dict[str, Any], dict[str, Any]]] = [
+            (
+                {"result": {**fields, "fields_with_reserved_names": {"type": "Sword"}}},
+                {
+                    "result": {
+                        "status": "Success",
+                        "fields_with_reserved_names": {"type": "Sword", "content": "Hello"},
+                    }
+                },
+            ),
+            ({"result": fields}, {"result": {"status": "Success", "fields_with_reserved_names": {"content": "Hello"}}}),
+            (error, error),
+        ]
+        for answer, expected in cases:
+            with self.subTest(answer=answer), patch("nexus_bridge._transport.call_unity", return_value=answer):
+                response = routing.route_tool("asset_manager", {"action": "read", "path": "Assets/A.asset"})
+                self.assertEqual(expected, response)
+
+    def _create_with_failed_transform(self, error: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """The answer when the object exists and the second call fails, and how many calls were sent."""
+        answers = [{"result": {"data": {"instance_id": 12}}}, {"error": error}]
+        with patch("nexus_bridge._transport.call_unity", side_effect=answers) as mock_call_unity:
+            args = {"action": "create", "name": "Cube", "position": {"x": 1}}
+            return routing.route_tool("hierarchy_manager", args), mock_call_unity.call_count
+
+    def test_create_says_the_object_exists_when_its_transform_times_out(self) -> None:
+        message = (
+            "The object was created (instance_id 12), but Unity was too busy to set its position, rotation or scale. "
+            'Do not create it again. Wait with unity_wait(condition="editor_idle"), then call '
+            'unity_hierarchy_manager(action="set_transform", instance_id=12) with the same values.'
+        )
+        data = {"code": "timeout", "outcome": "partial", "retryable": False, "instance_id": 12}
+        expected = {"error": {"code": -32000, "message": message, "data": data}}
+        for outcome, retryable in (("not_applied", True), ("unknown", False)):
+            with self.subTest(outcome=outcome):
+                fields = {"code": "timeout", "outcome": outcome, "retryable": retryable}
+                response = self._create_with_failed_transform({"code": -32000, "message": "busy", "data": fields})
+
+                self.assertEqual((expected, 2), response)
+
+    def test_create_passes_other_transform_errors_on(self) -> None:
+        error = {"code": -32000, "message": "Object not found"}
+
+        self.assertEqual(({"error": error}, 2), self._create_with_failed_transform(error))
+
+    def test_write_and_compile_writes_nothing_when_the_old_logs_stay(self) -> None:
+        data = {"code": "timeout", "outcome": "not_applied", "retryable": True}
+        busy = {"error": {"code": -32000, "message": "Unity was busy", "data": data}}
+        old_error = {"result": {"logs": [{"Type": "Error", "Message": "error CS0103 of an earlier compile"}]}}
+        ready = {"result": {"status": "Ready", "time_waited_seconds": 1.0}}
+
+        with (
+            patch(
+                "nexus_bridge._transport.call_unity", side_effect=[busy, {"result": "ok"}, old_error]
+            ) as mock_call_unity,
+            patch("nexus_bridge.routes_editor._wait_for_compilation", return_value=ready),
+        ):
+            response = routing.route_tool("write_and_compile", {"files": [{"path": "Assets/A.cs", "content": "a"}]})
+
+        self.assertEqual(busy, response)
+        mock_call_unity.assert_called_once_with("clear_logs")
+
+
+class ActionTypeTests(unittest.TestCase):
+    def test_action_that_is_not_text_is_an_invalid_action(self) -> None:
+        for tool in ("hierarchy_manager", "scene_manager"):
+            with self.subTest(tool=tool):
+                error = routing.route_tool(tool, {"action": ["a"]})["error"]
+
+                self.assertEqual(-32602, error["code"])
+                self.assertTrue(error["message"].startswith("Invalid action"))
+
+
+class SetPropertyRouteTests(unittest.TestCase):
+    def _route(self, **args: Any) -> tuple[dict[str, Any], Mock]:
+        with patch("nexus_bridge._transport.call_unity", return_value={"result": {"ok": True}}) as mock_call_unity:
+            response = routing.route_tool("component_manager", {"action": "set_property", "instance_id": 42, **args})
+        return response, mock_call_unity
+
+    def test_set_property_with_component_name_routes_to_update_component(self) -> None:
+        for value in (3, "#FF0000", {"r": 1}, [1, 2], None, False):
+            with self.subTest(value=value):
+                response, mock_call_unity = self._route(
+                    component_name="Light", property_name="m_Intensity", value=value
+                )
+                self.assertEqual({"result": {"ok": True}}, response)
+                mock_call_unity.assert_called_once_with(
+                    "update_component",
+                    {"instance_id": 42, "component_name": "Light", "properties": {"m_Intensity": value}},
+                )
+
+    def test_set_property_without_component_name_sends_three_arguments(self) -> None:
+        expected = {"instance_id": 42, "property_name": "m_Layer", "value": 5}
+        for extra in ({}, {"component_name": None}, {"component_name": ""}):
+            with self.subTest(extra=extra):
+                _, mock_call_unity = self._route(property_name="m_Layer", value=5, **extra)
+                mock_call_unity.assert_called_once_with("set_property", expected)
+
+    def test_set_property_without_a_value_sends_nothing(self) -> None:
+        message = "set_property needs value. Send null to clear a reference. Nothing was changed."
+        for extra in ({}, {"component_name": "Light"}):
+            with self.subTest(extra=extra):
+                response, mock_call_unity = self._route(property_name="m_Layer", **extra)
+                self.assertEqual({"error": {"code": -32602, "message": message}}, response)
+                mock_call_unity.assert_not_called()
+
+        for value in (None, False, 0, ""):
+            with self.subTest(value=value):
+                _, mock_call_unity = self._route(property_name="m_Layer", value=value)
+                mock_call_unity.assert_called_once_with(
+                    "set_property", {"instance_id": 42, "property_name": "m_Layer", "value": value}
+                )
+
+    def test_set_property_without_a_property_name_sends_nothing(self) -> None:
+        message = "set_property needs property_name. Nothing was changed."
+        for name in ({}, {"property_name": None}, {"property_name": ""}, {"property_name": ["m_Layer"]}):
+            for extra in ({}, {"component_name": "Light"}):
+                with self.subTest(name=name, extra=extra):
+                    response, mock_call_unity = self._route(value=5, **name, **extra)
+                    self.assertEqual({"error": {"code": -32602, "message": message}}, response)
+                    mock_call_unity.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -148,5 +148,13 @@ namespace UnityMCP.Editor.Tests
             Assert.IsTrue(Application.runInBackground);
             Assert.AreEqual(-1, Remembered);
         }
+
+        [Test]
+        public void Play_DoesNotScheduleActivation()
+        {
+            string source = File.ReadAllText(Path.Combine(TestPaths.PackageRoot, "Editor", "MCPServerMethods.Editor.cs"));
+            StringAssert.Contains("JToken TogglePlayMode(", source, "this is the file with the play method");
+            StringAssert.DoesNotContain("ScheduleActivation", source, "play must not raise Unity");
+        }
     }
 }

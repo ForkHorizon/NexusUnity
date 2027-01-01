@@ -85,6 +85,10 @@ namespace UnityMCP.Editor.Commands
         [JsonProperty("file_path", NullValueHandling = NullValueHandling.Ignore)] public string FilePath { get; set; }
         /// <summary>Gets or sets the capture source label, game_view or scene_view.</summary>
         [JsonProperty("source")] public string Source { get; set; }
+        /// <summary>Gets or sets whether the picture may show an old state. Omitted when the picture is current.</summary>
+        [JsonProperty("may_be_stale", DefaultValueHandling = DefaultValueHandling.Ignore)] public bool MayBeStale { get; set; }
+        /// <summary>Gets or sets whether the Editor was in Play Mode when the picture was taken.</summary>
+        [JsonProperty("is_playing")] public bool IsPlaying { get; set; }
         /// <summary>Gets or sets source acquisition milliseconds.</summary>
         [JsonProperty("acquisition_ms")] public double AcquisitionMs { get; set; }
         /// <summary>Gets or sets readback submit milliseconds.</summary>

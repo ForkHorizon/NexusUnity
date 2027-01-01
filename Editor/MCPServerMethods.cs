@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Linq;
@@ -22,10 +23,31 @@ namespace UnityMCP.Editor
     {
         private static int _mainThreadId = -1;
 
+        /// <summary>How long a caller waits for the main thread, counted from the moment its call is queued.</summary>
+        internal static int MainThreadWaitMs = 40000;
+
         private static bool _isMainThread => Thread.CurrentThread.ManagedThreadId == _mainThreadId;
 
-        private static readonly Dictionary<string, Func<JToken, JToken>> _methods = new Dictionary<string, Func<JToken, JToken>>();
-        private static readonly Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> _asyncMethods = new Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>>();
+        private static Dictionary<string, Func<JToken, JToken>> _methods = new Dictionary<string, Func<JToken, JToken>>();
+        private static Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> _asyncMethods = new Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>>();
+
+        // Requests read this pair on their own threads. Init fills new tables and publishes them with one write.
+        private sealed class MethodTables
+        {
+            internal readonly Dictionary<string, Func<JToken, JToken>> Sync;
+            internal readonly Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> Async;
+
+            internal MethodTables(
+                Dictionary<string, Func<JToken, JToken>> sync,
+                Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>> async)
+            {
+                Sync = sync;
+                Async = async;
+            }
+        }
+
+        // Must stay below _methods and _asyncMethods: static initialisers run in the order of the text.
+        private static volatile MethodTables _published = new MethodTables(_methods, _asyncMethods);
 
         internal static void Init()
         {
@@ -44,8 +66,8 @@ namespace UnityMCP.Editor
             MCPServer.RefreshMainThreadCachedState();
             CacheEnvironmentPaths();
             NexusEditorLog.Log(NexusLogCategory.Api, "[MCP] MCPServerMethods.Init starting...");
-            _methods.Clear();
-            _asyncMethods.Clear();
+            _methods = new Dictionary<string, Func<JToken, JToken>>();
+            _asyncMethods = new Dictionary<string, Func<JToken, System.Threading.Tasks.Task<JToken>>>();
             ClearCache();
             RegisterCoreMethods();
             RegisterSceneMethods();
@@ -67,6 +89,7 @@ namespace UnityMCP.Editor
             RegisterContextMethods();
             RegisterDeltaMethods();
             Commands.NexusLegacyCommandProjection.Register(_methods, _asyncMethods);
+            _published = new MethodTables(_methods, _asyncMethods);
             NexusEditorLog.Log(NexusLogCategory.Api, $"[MCP] MCPServerMethods.Init completed. Registered {_methods.Count} sync and {_asyncMethods.Count} async methods.");        }
 
         /// <summary>
@@ -80,8 +103,8 @@ namespace UnityMCP.Editor
         {
             try
             {
-                JObject request = JObject.Parse(json);
-                return ProcessJsonRequest(request);
+                JObject request = NexusJson.Parse(json);
+                return ProcessJsonRequest(request, MainThreadWaitMs);
             }
             catch (Exception e)
             {
@@ -105,8 +128,9 @@ namespace UnityMCP.Editor
                 using (var jsonReader = new JsonTextReader(reader))
                 {
                     jsonReader.CloseInput = false;
+                    jsonReader.DateParseHandling = DateParseHandling.None;
                     JObject request = JObject.Load(jsonReader);
-                    return ProcessJsonRequest(request);
+                    return ProcessJsonRequest(request, MainThreadWaitMs);
                 }
             }
             catch (Exception e) { return CreateErrorResponse(null, -32700, $"Parse error (Reader): {e.Message}"); }
@@ -120,16 +144,20 @@ namespace UnityMCP.Editor
         /// asynchronously without blocking the calling worker thread. Synchronous methods fall back to
         /// the standard synchronous request processor.
         /// </remarks>
-        public static async System.Threading.Tasks.Task<string> ProcessJsonRpcAsync(string json)
+        public static System.Threading.Tasks.Task<string> ProcessJsonRpcAsync(string json) =>
+            ProcessJsonRpcAsync(json, MainThreadWaitMs);
+
+        /// <summary>The same, for a caller that waits <paramref name="waitMs"/> milliseconds for the main thread.</summary>
+        internal static async System.Threading.Tasks.Task<string> ProcessJsonRpcAsync(string json, int waitMs)
         {
             try
             {
-                JObject request = JObject.Parse(json);
+                JObject request = NexusJson.Parse(json);
                 JToken id = request["id"];
                 string method = request["method"]?.ToString();
                 if (method == null) return CreateErrorResponse(id, -32600, "Method missing");
 
-                if (_asyncMethods.TryGetValue(method, out var asyncFunc))
+                if (_published.Async.TryGetValue(method, out var asyncFunc))
                 {
                     try
                     {
@@ -142,7 +170,7 @@ namespace UnityMCP.Editor
                     }
                 }
 
-                return ProcessJsonRequest(request);
+                return ProcessJsonRequest(request, waitMs);
             }
             catch (Exception e)
             {
@@ -150,13 +178,13 @@ namespace UnityMCP.Editor
             }
         }
 
-        private static string ProcessJsonRequest(JObject request)
+        private static string ProcessJsonRequest(JObject request, int waitMs)
         {
             JToken id = request["id"];
             string method = request["method"]?.ToString();
             if (method == null) return CreateErrorResponse(id, -32600, "Method missing");
 
-            if (_asyncMethods.TryGetValue(method, out var asyncFunc))
+            if (_published.Async.TryGetValue(method, out var asyncFunc))
             {
                 if (_isMainThread)
                 {
@@ -184,10 +212,10 @@ namespace UnityMCP.Editor
                 } catch(Exception e) { return CreateExceptionResponse(id, e); }
             }
 
-            return ExecuteOnMainThread(method, request["params"], id);
+            return ExecuteOnMainThread(method, request["params"], id, waitMs);
         }
 
-        private static string ExecuteOnMainThread(string method, JToken requestParams, JToken id)
+        private static string ExecuteOnMainThread(string method, JToken requestParams, JToken id, int waitMs)
         {
             int currentThreadId = Thread.CurrentThread.ManagedThreadId;
             // Deadlock prevention: If we're already on the main thread, execute immediately.
@@ -209,24 +237,38 @@ namespace UnityMCP.Editor
                 }
             }
 
-            JToken result = null;
-            Exception caughtException = null;
-            bool timeout = false;
-            using (var signal = new ManualResetEventSlim(false))
+            var call = new PendingCall(() => ExecuteMethod(method, requestParams), waitMs);
+            MCPServer.Enqueue(call.Run);
+            if (!call.Wait()) return CreateTimeoutResponse(id, method, call);
+            if (call.Failure != null) return CreateExceptionResponse(id, call.Failure);
+            return CreateJsonResponse(id, call.Result);
+        }
+
+        private static string CreateTimeoutResponse(JToken id, string method, PendingCall call)
+        {
+            if (call.WasStarted)
             {
-                MCPServer.Enqueue(() => {
-                    try { 
-                        result = ExecuteMethod(method, requestParams); 
-                    }
-                    catch (Exception e) { caughtException = e; }
-                    finally { signal.Set(); }
-                });
-                if (!signal.Wait(60000)) timeout = true;
+                return CreateFailureResponse(id,
+                    $"'{method}' has been running for {call.RunningSeconds} s and is STILL RUNNING. Do not send it again; it may still be applied. "
+                    + "Call unity_editor_controller(action=\"get_server_status\") until mainThreadResponsive is true, then read the target back.",
+                    Commands.NexusCommandCodes.Timeout, Commands.NexusCommandCodes.UnknownOutcome, false);
             }
 
-            if (timeout) return CreateErrorResponse(id, -32000, "Timeout waiting for Main Thread");
-            if (caughtException != null) return CreateExceptionResponse(id, caughtException);
-            return CreateJsonResponse(id, result);
+            return CreateFailureResponse(id,
+                $"Unity was busy for {call.QueuedSeconds} s and did not start '{method}'. It was NOT applied and will not run later. "
+                + "Wait with unity_wait(condition=\"editor_idle\"), then send it again.",
+                Commands.NexusCommandCodes.Timeout, Commands.NexusCommandCodes.NotAppliedOutcome, true);
+        }
+
+        /// <summary>
+        /// The wait for a request that says in the header <see cref="MCPServer.TimeoutHeaderName"/> how many milliseconds
+        /// its client will still wait. The answer leaves 2 seconds earlier. Anything but a positive number is no header.
+        /// </summary>
+        internal static int MainThreadWaitFor(string timeoutHeader)
+        {
+            bool valid = int.TryParse(timeoutHeader, NumberStyles.Integer, CultureInfo.InvariantCulture, out int clientMs);
+            if (!valid || clientMs <= 0) return MainThreadWaitMs;
+            return Math.Min(MainThreadWaitMs, Math.Max(1000, clientMs - 2000));
         }
 
         private static string CreateJsonResponse(JToken id, JToken result)
@@ -250,6 +292,14 @@ namespace UnityMCP.Editor
                 errorObj["data"] = new JObject { ["stackTrace"] = stackTrace };
             }
             return new JObject { ["jsonrpc"] = "2.0", ["error"] = errorObj, ["id"] = id }.ToString(Formatting.None);
+        }
+
+        /// <summary>Creates an error that also says as fields what went wrong, what became of the call, and if it may be sent again.</summary>
+        internal static string CreateFailureResponse(JToken id, string message, string code, string outcome, bool retryable)
+        {
+            var data = new JObject { ["code"] = code, ["outcome"] = outcome, ["retryable"] = retryable };
+            var error = new JObject { ["code"] = -32000, ["message"] = message, ["data"] = data };
+            return new JObject { ["jsonrpc"] = "2.0", ["error"] = error, ["id"] = id }.ToString(Formatting.None);
         }
 
         /// <summary>
@@ -285,12 +335,13 @@ namespace UnityMCP.Editor
             Exception failure = null;
             try
             {
-                if (_methods.TryGetValue(method, out var func))
+                MethodTables tables = _published;
+                if (tables.Sync.TryGetValue(method, out var func))
                 {
                     return func(p);
                 }
 
-                if (method != null && _asyncMethods.ContainsKey(method))
+                if (method != null && tables.Async.ContainsKey(method))
                     throw new Exception($"'{method}' is asynchronous and cannot run inside batch_execute or a synchronous dispatch. Call it directly.");
 
                 throw new Exception($"Method not found: {method}");

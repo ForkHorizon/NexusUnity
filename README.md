@@ -1,19 +1,19 @@
 # Nexus Unity
 
-[![Tag](https://img.shields.io/github/v/tag/ForkHorizon/NexusUnity?sort=semver&label=release)](https://github.com/ForkHorizon/NexusUnity/releases/tag/v1.7.0)
+[![Tag](https://img.shields.io/github/v/tag/ForkHorizon/NexusUnity?sort=semver&label=release)](https://github.com/ForkHorizon/NexusUnity/releases/tag/v1.8.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.md)
 [![Unity](https://img.shields.io/badge/Unity-6000.3%2B-black?logo=unity)](package.json)
 
 Nexus Unity is an open source Unity Editor automation package. It runs a local JSON-RPC server inside the Unity Editor and exposes scene, asset, code, log, test, inspection, and UI automation tools to trusted local developer workflows.
 
 - Package id: `com.forkhorizon.nexus.unity`
-- Version: `1.7.0`
+- Version: `1.8.0`
 - License: `MIT`
 - Public repository: `https://github.com/ForkHorizon/NexusUnity.git`
 
 ## Status
 
-Latest public release: `1.7.0`.
+Latest public release: `1.8.0`.
 
 The public API is maintained for local Unity Editor automation workflows, while new tools and bridge improvements are tracked under `[Unreleased]` in `CHANGELOG.md` until the next tagged release.
 
@@ -58,7 +58,7 @@ https://github.com/ForkHorizon/NexusUnity.git
 For reproducible installs, pin the public release tag:
 
 ```text
-https://github.com/ForkHorizon/NexusUnity.git#v1.7.0
+https://github.com/ForkHorizon/NexusUnity.git#v1.8.0
 ```
 
 Nexus Unity does not declare Unity Project Auditor packages. Its lint tool always runs Nexus style and scene checks, and only includes Unity Project Auditor findings when the host project explicitly has compatible Project Auditor rules installed.
@@ -97,11 +97,11 @@ Nexus Unity supports two public surfaces:
 - Raw HTTP JSON-RPC tools: unprefixed Unity method names returned by `list_tools`.
 - MCP bridge tools: consolidated `unity_` manager tools optimized for AI clients, plus static docs through `resources/list` and `resources/read`.
 
-PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and `confirm: true`, and cannot be undone through Unity Undo.
+PlayerPrefs deletion is guarded: deleting all entries requires `key: "all"` and `confirm: true`, and cannot be undone through Unity Undo. To set or delete up to 50 single keys in one call, use `values` or `keys` of `unity_playerprefs_manager`.
 
 C# script writes are guarded: `attach_script`, `write_file`, `write_files_batch`, and `unity_write_and_compile` require `confirm: true` when they write `.cs` files and trigger Unity compilation.
 
-Raw `batch_execute` is capped at 50 requests and rejects nested `batch_execute` calls.
+Raw `batch_execute` is capped at 50 requests, counts errors inside the batch, and rejects nested `batch_execute` calls.
 
 Fast-path health calls (`get_server_status`, `attach_existing_session`, `wait_for_asset_import_idle`, and `wait_for_editor_idle`) read one published readiness snapshot so they can run on the listener thread. The snapshot includes `ready`, `reason`, and `epoch` (`compile`, `reload`). A wait returns `Reloading` when a domain reload is armed; the bridge re-polls after reconnect.
 
@@ -122,7 +122,7 @@ python3 nexus_unity_bridge.py
 
 Use this copy, not the file inside the package: for a Git install Unity keeps the package under `Library/PackageCache/`, in a folder whose name changes with the version.
 
-The bridge stops when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
+The bridge exits with code 0 when its stdout pipe closes (for example when the MCP client disconnects), instead of staying in its request loop.
 
 ## AI Client Setup
 
@@ -165,10 +165,10 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 
 - `unity_write_and_compile`: write files, wait for Unity reload, and return compiler errors.
 - `unity_scene_manager`: create, open, save, and list scenes, including raw-action aliases like `list_scenes`.
-- `unity_hierarchy_manager`: create, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects.
-- `unity_component_manager`: add, inspect, update, and remove components.
-- `unity_asset_manager`: search, import, refresh, and manage prefab assets.
-- `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, and test-result polling.
+- `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects. Its action `batch` runs up to 50 edits in one call.
+- `unity_component_manager`: add, inspect, read single fields, update, and remove components.
+- `unity_asset_manager`: search, import, refresh, read and update data assets, and manage prefab assets.
+- `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.
 - `capture_game_view_screenshot` and `capture_inspector_screenshot`: structured image data with dimensions, base64 image bytes, and capture duration. Game View defaults to PNG and optionally accepts JPEG, quality, and downscale parameters.
 - Experimental canonical commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` share one handler each and return one envelope (`ok`, `data`, `error`, `meta`). Capture defaults to JPEG at a 768 px longest edge, can crop to an object, and can frame a Scene View on a target (`nexus_look` is an alias). When `com.unity.pipeline` is installed they are also available as optional Pipeline CLI/MCP commands with that same envelope and the same parameter names and defaults. Legacy raw tools keep their existing JSON.
@@ -182,19 +182,21 @@ See `API_REFERENCE.MD` for the complete raw and MCP tool catalogs.
 Version 1.6.2 keeps the public API backward-compatible while tightening schemas and documentation:
 
 - Use `unity_write_and_compile` for code-edit workflows. Older references to `unity_apply_code_change` are outdated and should not be used for the public MCP bridge.
-- `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- `update_component` accepts the preferred `properties` object and the legacy `json_data` string form. A value that cannot be written is listed in `errors`, and the field keeps its old value.
 - `unity_scene_manager` accepts obvious aliases such as `list_scenes`, `create_scene`, `open_scene`, and `save_scene` while preserving action-specific required parameters; invalid manager actions now report the valid action names.
 - `create_scene` accepts optional `path` and `open_if_exists` so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`, which lets agents build visible non-origin objects without fragile follow-up calls.
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.
 - `set_transform` updates position, rotation, and scale.
 - `get_game_object` returns `transform` and compact `components` data for cheap verify-after-write reads.
-- Script writes require `confirm: true` before Unity compilation is triggered, then keep readiness not-ready until a compile that started after that write reloads, a failed compile settles, or the refresh compiles nothing. A write that arrives during an in-flight compile waits for the next compile. On macOS the refresh waits for Editor focus, up to 15 seconds.
+- Script writes require `confirm: true` before Unity compilation is triggered, then keep readiness not-ready until a compile that started after that write reloads, a failed compile settles (with `compile_failed: true`), or the refresh compiles nothing. A write that arrives during an in-flight compile waits for the next compile. The refresh runs in the background; Unity is not brought to the front.
+- When the file of an open scene was changed outside Unity, a refresh loads it without Unity's blocking "reload?" dialog. A scene with unsaved changes is kept and reported as a conflict.
 - Play Mode transitions keep readiness probes busy until Unity finishes entering or exiting Play Mode.
 - `create_material` accepts optional `path`, `base_color` / `color`, and `emission_color` so generated materials can be created inside a chosen project folder and made visibly distinct.
 - `write_file` and `write_files_batch` create missing parent directories after path validation; `.cs` writes require `confirm: true`.
 - `invoke_method.arguments` is an optional positional JSON array.
 - `click_object_in_game` accepts a documented `instance_id` target and still supports hierarchy `path` lookup.
+- `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted`: the event is queued in the Input System only. Games that read the old `UnityEngine.Input`, and UI driven by `StandaloneInputModule`, do not see it, and the effect is not checked.
 - Unity 6.x editor identity differences are handled internally: Nexus keeps JSON `instance_id` values stable while using Unity 6.4+ `EntityId` APIs when available and Unity 6.3-compatible instance ID APIs otherwise.
 - `run_tests` returns `Submitted` only after Unity accepts the asynchronous request; use `get_test_results` for completed `TestResults*.xml` summaries or `unity_editor_controller` `run_tests_wait` to poll for completion without blocking Unity's main thread.
 - `get_tool_usage_stats` reports in-memory raw tool counts, durations, and errors since Unity domain load without storing request payloads; `reset_tool_usage_stats` clears that state for scoped diagnostics. Both are also available through `unity_editor_controller`.
@@ -254,9 +256,9 @@ For integration tests, open the Unity project, start the Nexus Unity server from
 
 ## Development Versioning
 
-The latest public release is `1.7.0`. Record user-visible work under `[Unreleased]` in `CHANGELOG.md` until the next tagged release.
+The latest public release is `1.8.0`. Record user-visible work under `[Unreleased]` in `CHANGELOG.md` until the next tagged release.
 
-When maintainers prepare a release, move the accumulated `[Unreleased]` entries to the new dated release section, update the visible version strings, then tag the release. Unity Package Manager and GitHub releases both use semantic `MAJOR.MINOR.PATCH` versions such as `1.7.0` and `v1.7.0`. Reserve patch bumps for urgent compatible hotfixes.
+When maintainers prepare a release, move the accumulated `[Unreleased]` entries to the new dated release section, update the visible version strings, then tag the release. Unity Package Manager and GitHub releases both use semantic `MAJOR.MINOR.PATCH` versions such as `1.8.0` and `v1.8.0`. Reserve patch bumps for urgent compatible hotfixes.
 
 ## Community
 
@@ -265,6 +267,8 @@ Please use GitHub Issues for reproducible bugs and focused feature requests. Sec
 To support ongoing development, use the repository Sponsor button configured through GitHub Sponsors.
 
 ## Release Notes
+
+The `1.8.0` release lets an agent do more in one call and trust the answer. `look` returns a picture of the Game view while another app is in front; `batch` runs up to 50 edits in one request; `get` and `read_fields` replace scene dumps for small reads; data assets can be read and updated by path, and up to 50 PlayerPrefs keys set or deleted in one call. A value that cannot be written and code that does not compile are now reported as such instead of `Success` or `Ready`. A timeout error now says whether the call was applied, and a call that had not started by then no longer runs later. Refreshes, script writes and Play no longer bring Unity to the front on macOS, and a changed open scene is loaded again without a blocking dialog. No method, tool or action was removed, but several statuses and error texts changed: read the upgrade notes in `CHANGELOG.md`, and run `Auto Setup` again for each client.
 
 The `1.7.0` release adds `nexus.asset_impact`, which shows where prefabs, scenes and ScriptableObjects use a C# type or field, before you change it. It also makes answers more honest: Play Mode calls report the real state, each log message is returned once, and Nexus switches on *Run In Background* only while Play Mode runs and then puts your project's own value back. `shutdown_server` needs the auth token, and on macOS and Linux only the owner can read the token file. The minimum Unity version is now `6000.3`. Several entries are breaking for scripts: read the upgrade notes in `CHANGELOG.md`, and run `Auto Setup` again for each client.
 

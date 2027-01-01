@@ -39,6 +39,7 @@ namespace UnityMCP.Editor
             _isCompiling = false;
             _isUpdating = false;
             _isPlayTransition = false;
+            _compileFailed = false;
             PublishEvaluate();
         }
 
@@ -49,6 +50,7 @@ namespace UnityMCP.Editor
                 ["ready"] = snap.Ready,
                 ["reason"] = snap.Reason,
                 ["reconnect"] = snap.Reconnect,
+                ["compile_failed"] = CompileFailed,
                 ["epoch"] = new JObject { ["compile"] = snap.CompileEpoch, ["reload"] = snap.ReloadEpoch }
             };
         }
@@ -84,13 +86,22 @@ namespace UnityMCP.Editor
             return "importing";
         }
 
+        static volatile bool _compileFailed;
+
+        /// <summary>
+        /// Copy of scriptCompilationFailed from the last tick, readable on any thread. It says something only while Ready.
+        /// </summary>
+        internal static bool CompileFailed => _compileFailed;
+
         static int _failureProbe;
 
         static void ResolveCompilationFailureProbe()
         {
-            if (_failureProbe != 1 || Volatile.Read(ref _testDepth) > 0) return;
+            if (Volatile.Read(ref _testDepth) > 0) return;
+            _compileFailed = EditorUtility.scriptCompilationFailed;
+            if (_failureProbe != 1) return;
             _failureProbe = 0;
-            if (EditorUtility.scriptCompilationFailed) Set(ReloadExpectedKey, 0);
+            if (_compileFailed) Set(ReloadExpectedKey, 0);
         }
 
         static void ArmCompilationFailureProbe() => _failureProbe = 1;
@@ -99,6 +110,7 @@ namespace UnityMCP.Editor
         internal static void ApplyFailureProbeForTests(bool scriptCompilationFailed)
         {
             _failureProbe = 0;
+            _compileFailed = scriptCompilationFailed;
             if (scriptCompilationFailed) Set(ReloadExpectedKey, 0);
             PublishEvaluate();
         }

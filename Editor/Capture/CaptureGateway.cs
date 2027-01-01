@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 
 namespace UnityMCP.Editor.Capture
@@ -14,6 +15,7 @@ namespace UnityMCP.Editor.Capture
     public sealed class CaptureGateway : ICaptureGateway
     {
         private const int MaxRepaintTicks = 10;
+        private const int RedrawTicks = 3;
         private static readonly SemaphoreSlim Gate = new SemaphoreSlim(1, 1);
         private static int _cachedMainThreadId;
 
@@ -116,28 +118,58 @@ namespace UnityMCP.Editor.Capture
         {
             for (int tick = 0; ; tick++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (gameView == null)
-                {
-                    throw new CaptureException(CaptureErrorCode.GameViewUnavailable, "Game View window was closed during capture.");
-                }
-
+                RequireOpenWindow(gameView, cancellationToken);
                 gameView.Repaint();
                 RenderTexture rt = GameViewCaptureSource.TryGetPresentedRt(gameView);
                 if (rt != null || tick >= MaxRepaintTicks) return rt;
 
-                var next = new TaskCompletionSource<bool>();
-                EditorApplication.CallbackFunction onUpdate = null;
-                onUpdate = () =>
-                {
-                    EditorApplication.update -= onUpdate;
-                    next.TrySetResult(true);
-                };
-                EditorApplication.update += onUpdate;
-                EditorApplication.QueuePlayerLoopUpdate();
                 // No ConfigureAwait(false): resume through the Unity sync context so the caller keeps running on the main thread.
-                await next.Task;
+                await NextUpdate();
             }
+        }
+
+        private static Task NextUpdate()
+        {
+            var next = new TaskCompletionSource<bool>();
+            EditorApplication.CallbackFunction onUpdate = null;
+            onUpdate = () =>
+            {
+                EditorApplication.update -= onUpdate;
+                next.TrySetResult(true);
+            };
+            EditorApplication.update += onUpdate;
+            EditorApplication.QueuePlayerLoopUpdate();
+            return next.Task;
+        }
+
+        // After the camera render: two updates redraw the Game View, and the picture is copied in the third.
+        private static async Task<RenderTexture> WaitForRedraw(EditorWindow gameView, CancellationToken cancellationToken)
+        {
+            for (int tick = 0; tick < RedrawTicks; tick++)
+            {
+                RequireOpenWindow(gameView, cancellationToken);
+                gameView.Repaint();
+                await NextUpdate();
+            }
+
+            RequireOpenWindow(gameView, cancellationToken);
+            return GameViewCaptureSource.TryGetPresentedRt(gameView);
+        }
+
+        private static void RequireOpenWindow(EditorWindow gameView, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (gameView == null)
+            {
+                throw new CaptureException(CaptureErrorCode.GameViewUnavailable, "Game View window was closed during capture.");
+            }
+        }
+
+        private static RenderTexture RequirePresented(RenderTexture presented)
+        {
+            return presented != null
+                ? presented
+                : throw new CaptureException(CaptureErrorCode.CaptureSourceEmpty, "Game View window has no capturable area.");
         }
 
         private static async Task<CaptureResult> Execute(
@@ -148,6 +180,7 @@ namespace UnityMCP.Editor.Capture
             var swTotal = Stopwatch.StartNew();
             var swAcquire = Stopwatch.StartNew();
             PreparedFrame frame = await Prepare(request, cancellationToken);
+            bool isPlaying = EditorApplication.isPlaying; // Still on the main thread; after the readback it is not.
             swAcquire.Stop();
             timings.SourceAcquireMs = swAcquire.Elapsed.TotalMilliseconds;
 
@@ -165,6 +198,8 @@ namespace UnityMCP.Editor.Capture
                 Width = frame.Width,
                 Height = frame.Height,
                 Source = frame.Source,
+                MayBeStale = frame.MayBeStale,
+                IsPlaying = isPlaying,
                 Timings = request.IncludeTelemetry ? timings : null
             };
         }
@@ -209,12 +244,15 @@ namespace UnityMCP.Editor.Capture
                 throw new CaptureException(CaptureErrorCode.GameViewUnavailable, "Game View window not found or not open.");
             }
 
+            GameViewCaptureSource.RequireGameViewTexture(GameViewCaptureSource.GameViewRtField);
+            bool isPlaying = EditorApplication.isPlaying;
+            bool editorActive = InternalEditorUtility.isApplicationActive;
             gameView.Focus();
-            RenderTexture presented = await WaitForPresentedRt(gameView, cancellationToken);
-            if (presented == null)
-            {
-                throw new CaptureException(CaptureErrorCode.CaptureSourceEmpty, "Game View window has no capturable area.");
-            }
+            RenderTexture presented = RequirePresented(await WaitForPresentedRt(gameView, cancellationToken));
+            bool cameraRouteUsed = !isPlaying && !editorActive
+                && GameViewCaptureSource.ShowsFirstDisplay(gameView)
+                && GameViewCaptureSource.TryRenderMainCamera(presented.width, presented.height);
+            if (cameraRouteUsed) presented = RequirePresented(await WaitForRedraw(gameView, cancellationToken));
 
             Vector2Int output;
             RenderTexture submitted;
@@ -235,7 +273,8 @@ namespace UnityMCP.Editor.Capture
                 Texture = submitted,
                 Width = output.x,
                 Height = output.y,
-                Source = "game_view"
+                Source = "game_view",
+                MayBeStale = GameViewCaptureSource.MayBeStale(isPlaying, editorActive, cameraRouteUsed)
             };
         }
 
@@ -245,6 +284,7 @@ namespace UnityMCP.Editor.Capture
             public int Width;
             public int Height;
             public string Source;
+            public bool MayBeStale;
         }
     }
 }

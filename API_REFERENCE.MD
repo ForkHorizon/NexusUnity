@@ -1,6 +1,6 @@
 # Nexus Unity API Reference
 
-Version: `1.7.0`
+Version: `1.8.0`
 
 Nexus Unity exposes two supported public API surfaces:
 
@@ -20,23 +20,28 @@ curl -s http://127.0.0.1:8081/ \
 
 Call `list_tools` at runtime for full JSON schemas. Generated MCP configs set `NEXUS_UNITY_AUTH_TOKEN` for the Python bridge. The token persists across Unity restarts, and when it is missing or rejected the bridge rereads the project's `Library/NexusUnityAuthToken.txt`. MCP bridge aliases use the `unity_` prefix for the same raw method when directly routed.
 
+A call that needs Unity's main thread waits up to 40 seconds for it. A client that gives up earlier can send its remaining time in the header `X-Nexus-Timeout-Ms`; the server then answers about 2 seconds before that. A timeout is a JSON-RPC error with `error.data`: `code` is `timeout`, `outcome` is `not_applied` (the call never started and will not run later; `retryable` is `true`) or `unknown` (it is still running; `retryable` is `false`, read the target back first). `outcome` `partial` from `unity_hierarchy_manager` means that the object with `instance_id` exists and only its transform is missing. Other JSON-RPC errors do not carry these fields.
+
 Schema compatibility notes:
 
 - `unity_write_and_compile` is the supported code-edit macro. Older references to `unity_apply_code_change` are stale and should be replaced.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form.
+- `update_component` and `update_scriptable_object` count a property in `updated_count` only when its value is stored completely. Every other property is in `errors` as `{field, error}` and keeps its old value; the text says what the field needs. An object reference takes an `instance_id` as a number, an asset path, `{instance_id}`, `{guid, file_id}`, or `null` to clear it. `create_hierarchy` lists such values in `errors` as `{object, component, field, error}` and answers `Partial`.
+- A text that looks like a date is not changed: `2026-12-24T15:02:11Z` stays this text in names, values, searches and ids. Only an `invoke_method` parameter of a C# date type reads it as a date.
 - `create_scene` accepts optional `path` and `open_if_exists`, so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path` for visible non-origin object creation.
 - Vector3 fields accept either `{ "x": 0, "y": 1, "z": 0 }` or `[0, 1, 0]`.
 - `set_transform` accepts `position`, `rotation` / `eulerAngles`, and `scale` / `localScale`.
 - `get_game_object` returns `transform.position`, `transform.rotation`, `transform.scale`, and compact `components` data for cheap read-back verification.
-- Fast-path health calls (`get_server_status`, `attach_existing_session`, `wait_for_asset_import_idle`, and `wait_for_editor_idle`) read a published readiness snapshot because they may run on the listener thread. `get_server_status.readiness` and `is_editor_idle` share `ready`, `reason`, `reconnect`, and `epoch.compile` / `epoch.reload`. `wait_for_editor_idle` keeps `status` (`Ready`, `Timeout`, `Reloading`) and adds those fields. `Reloading` means the HTTP call stopped because a domain reload is armed; poll again after reconnect. `unity_wait` with `condition: compilation` re-polls `is_editor_idle` and does not call `refresh_asset_database` on its own.
-- After script writes, readiness stays not-ready (`reason: script_write`, then `compiling` or `domain_reload`) until a compile that started after that write reloads and `epoch.reload` advances. A second write during an in-flight compile does not become ready on the older reload. A failed compile settles once the editor is quiet, with `epoch.compile` advanced and `epoch.reload` unchanged; the failure flag is read on the following editor tick because it is stale inside `compilationFinished`. A refresh that compiles nothing returns `reason: already_ready`. On macOS the script refresh waits until the Editor is focused, or 15 seconds, so an unfocused refresh does not settle as a no-op. `wait_for_ready` uses the same predicate and still returns a bare boolean.
+- Fast-path health calls (`get_server_status`, `attach_existing_session`, `wait_for_asset_import_idle`, and `wait_for_editor_idle`) read a published readiness snapshot because they may run on the listener thread. `get_server_status.readiness` and `is_editor_idle` share `ready`, `reason`, `reconnect`, and `epoch.compile` / `epoch.reload`. They also have `compile_failed`: the last compile failed and Unity runs the old code. It comes from Unity's own flag, not from the logs, and it does not make `ready` false. `wait_for_editor_idle` keeps `status` (`Ready`, `Timeout`, `Reloading`) and adds those fields. `Reloading` means the HTTP call stopped because a domain reload is armed; poll again after reconnect. `unity_wait` with `condition: compilation` re-polls `is_editor_idle` and does not call `refresh_asset_database` on its own.
+- After script writes and after `refresh_asset_database`, readiness stays not-ready (`reason: script_write`, then `compiling` or `domain_reload`) until a compile that started after that write reloads and `epoch.reload` advances. A second write during an in-flight compile does not become ready on the older reload. A failed compile settles once the editor is quiet, with `epoch.compile` advanced and `epoch.reload` unchanged, and `compile_failed` is true; the failure flag is read on the following editor tick because it is stale inside `compilationFinished`. A refresh that compiles nothing returns `reason: already_ready`. The refresh runs on the next editor update, also while another app is in front, and never brings Unity to the front. `wait_for_ready` uses the same predicate and still returns a bare boolean.
 - During Play Mode transitions, readiness probes remain busy until Unity finishes entering or exiting Play Mode.
 - `toggle_play_mode` only requests the change; Unity makes it after the call. It returns `status` (`Entering`, `Exiting` or `AlreadyInState`), `requested`, `is_playing` (the state at the moment of the call), `transition`, and a `note` while `transition` is true. With compile errors it refuses to start Play. Without `value`, or with `null`, `toggle_play_mode` and `pause_play_mode` toggle.
 - `create_material` accepts optional `path`, `base_color` / `color`, and `emission_color` so callers can create visible materials in a chosen folder.
 - `write_file` and `write_files_batch` create missing parent directories after path validation.
 - `invoke_method.arguments` is an optional JSON array of positional arguments.
 - `click_object_in_game` accepts either `instance_id` or hierarchy `path`.
+- `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted`: the event is queued in the Input System only. Games that read the old `UnityEngine.Input`, and UI driven by `StandaloneInputModule`, do not see it, and the effect is not checked. An unknown `action` answers `Failed` and queues nothing.
 
 ### Raw Tool Catalog
 
@@ -162,11 +167,11 @@ Schema compatibility notes:
 - `ui_click` / `unity_ui_click`
 - `ui_input_text` / `unity_ui_input_text`
 
-`batch_execute` accepts at most 50 requests and rejects nested `batch_execute` calls. Asynchronous methods (`capture_game_view_screenshot`, `nexus.capture_game_view`) cannot run inside a batch and return an error asking you to call them directly.
+`batch_execute` accepts at most 50 requests and rejects nested `batch_execute` calls. The answer has `results` (one entry per request) and `status` (`Success`, `Partial`), `applied`, `failed`, `skipped`, `failed_indexes`. A request failed if it threw, or if its answer says so (`Failed`, `Error`, `Partial`, `ok: false`, …). Optional `on_error`: `stop` or `continue`; then no request starts after 30 seconds, less if the batch had to wait, and `code` is `timeout` when this limit ended the batch. If too little time is left to start, `status` is `Failed` with `code: "busy"` and nothing ran. A client that sends `X-Nexus-Timeout-Ms` below about 17000 always gets `busy` with `on_error`: leave out one of the two. Without `on_error` every request runs. Asynchronous methods (`capture_game_view_screenshot`, `nexus.capture_game_view`) cannot run inside a batch and return an error asking you to call them directly.
 
 ### Screenshot results
 
-`capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`.
+`capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`. `capture_game_view_screenshot` is deprecated: use the action `look`, or `nexus.capture_game_view`.
 
 Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` (and their `nexus_*` aliases) share one handler and description per command. Each returns the same envelope on Legacy HTTP and, when `com.unity.pipeline` is installed, from the optional Pipeline `[CliCommand]`. Those CLI parameters use the same name, description, order, and default as the canonical descriptor. `list_tools` still publishes type and description only.
 
@@ -174,7 +179,7 @@ Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`,
 {"ok": true, "data": {}, "error": null, "meta": {"ms": 0, "mode": "legacy", "gen": 1, "request_id": null}}
 ```
 
-`data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
+`data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. `is_playing` is the mode at the time of the picture. `may_be_stale: true` appears only if the picture may show an old state. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
 
 ### Asset impact (`nexus.asset_impact`)
 
@@ -199,7 +204,7 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 - `level: "editor"` / `"auto"` adds `editor` (read-only, main thread): `level`, `available` (`false` with `reason` such as `compiling`, `importing` or `not_main_thread`), `values` / `bindings` / `direct` / `findings` (by op and symbol kind), `unknown`, `complete` and `scanned` (`assets`, `objects`, `ms`). Field `values` carry `asset`, `object_path`, `class`, `source` (`component`, `prefab_modification` or `inherited` from a source prefab, via `SerializedProperty.prefabOverride`), `value` (written the way Force Text stores it: `0`/`1`, invariant numbers) and `property_type`; curve bindings have `source: "animation_curve"` and `property_exists`. `bindings` add `event`, `call_index`, `method`, `target_type`, `method_exists` and `source`. Editor integrity kinds: `missing_script`, `broken_unityevent`, `serialize_reference_missing_type`, `missing_animated_property`. Scenes are never opened: an unloaded `.unity` goes to `editor.unknown` with `scene_not_loaded_for_editor_validation`; an asset that fails to load gets `editor_load_failed`. Layer B does not check dangling guids (the static scan does).
 - Raw `find_references` keeps its old target mode; passing `symbol: {kind, type, name}` (optional `scope`, `max_results`) runs this scan and returns its envelope.
 
-`ok: false` is still a JSON-RPC `result`. `error` has `code`, `message`, `retryable`, and `hint`. Codes are `invalid_argument` (not retryable), `unavailable`, `busy`, `timeout` (a failed read, retryable), `capture_failed`, `partial` (compiler errors collected while the editor is compiling; `data` is kept and may be incomplete), `editor_not_ready`, and `internal` (not retryable). Read `ok` and `error`, not `data.success`. `data.success` only means the handler produced a payload. An unknown mutation outcome is `error.outcome: "unknown"` and is never retryable. Stack traces are omitted unless `NEXUS_DEBUG` is set. Legacy raw methods, including `capture_game_view_screenshot`, keep their current JSON. Transport failures such as parse errors and `Timeout waiting for Main Thread` stay JSON-RPC errors.
+`ok: false` is still a JSON-RPC `result`. `error` has `code`, `message`, `retryable`, and `hint`. Codes are `invalid_argument` (not retryable), `unavailable`, `busy`, `timeout` (a failed read, retryable), `capture_failed`, `partial` (compiler errors collected while the editor is compiling; `data` is kept and may be incomplete), `editor_not_ready`, and `internal` (not retryable). `capture_failed` is retryable, with one exception: `retryable: false` and the message `This Unity version hides the Game View texture, so Nexus cannot capture it.` mean that no argument helps. Read `ok` and `error`, not `data.success`. `data.success` only means the handler produced a payload. An unknown mutation outcome is `error.outcome: "unknown"` and is never retryable. Stack traces are omitted unless `NEXUS_DEBUG` is set. Legacy raw methods, including `capture_game_view_screenshot`, keep their current JSON. Transport failures such as parse errors and main-thread timeouts stay JSON-RPC errors.
 
 `get_server_status` includes an additive `runtime` object: `requested` and `effective` are `legacy`, `pipeline`, or `auto`; `eligible` is true when Unity 6000, the Pipeline package, Nexus command registration, a session port file, and a healthy loopback probe all pass. The Project Settings **Runtime** mode defaults to `auto`, which prefers Pipeline on eligible installs and Legacy otherwise. Set the mode to `legacy` to force HTTP immediately. Explicit `pipeline` does not silently fall back to HTTP. HTTP remains supported and is not removed.
 
@@ -211,35 +216,83 @@ Read-only static scan of Force Text `.prefab`, `.unity`, `.asset`, `.anim` and o
 
 The MCP bridge is the recommended AI-client surface. It exposes 14 tools and two static read-only resources through `resources/list` and `resources/read`.
 
+A tool result is one text block with compact JSON: no spaces after commas and colons, and letters outside ASCII as they are. Only a picture comes as an image block of its own. Parse it; do not search it for text with spaces. A failed call has `error.code`, `error.message` and, if the server gave more facts, `error.data`. The C# stack trace is left out; the raw HTTP answer has it in `error.data.stackTrace`, and so does the bridge in command line mode.
+
 ### `unity_scene_manager`
 Actions: `create`, `open`, `save`, `list`. Aliases: `create_scene`, `open_scene`, `save_scene`, `list_scenes`.
 
 `create` accepts optional `path` and `open_if_exists` for deterministic scene assets.
 
 ### `unity_hierarchy_manager`
-Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`.
+Actions: `create_empty`, `create_primitive`, `create_hierarchy`, `get`, `destroy`, `duplicate`, `rename`, `set_name`, `set_transform`, `set_active`, `set_parent`, `set_sibling_index`, `batch`.
 
 Aliases: `create`, `create_gameobject`, and `create_game_object` map to `create_empty`. `create_primitive` accepts `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`; Vector3 fields accept either object or array form.
 
+`get` reads one GameObject: `data` has `name`, `instance_id`, `transform` (position and rotation in world space, local scale), a short list of `components`, and `children` (the direct children with `name`, `instance_id` and `active`).
+
+`batch` runs up to 50 calls in one request, in order. `operations` is a list of 1 to 50 objects; each has `tool` (with or without `unity_`) plus the arguments the tool takes in a single call. `on_error` is `stop` (default) or `continue`. Allowed are `hierarchy_manager` (except `batch`, `get`, and `create_empty` with a position, rotation or scale), `component_manager`, `invoke_method`, and `search_manager` with the strategy `path` or `regex`. All operations are checked before the first one runs; one that is not allowed refuses the whole batch, and nothing is changed. After a failure, earlier operations stay; there is no rollback. `results` has one row per operation that ran: `index`, `ok`, then `result` for a read, `instance_id` and other keys of the answer for a write, or `error` for a failure. A failed row with an `instance_id` means that the object exists: repair it by this id, do not create it again.
+
+```json
+{"action": "batch", "operations": [
+  {"tool": "hierarchy_manager", "action": "create_empty", "name": "Lamp"},
+  {"tool": "hierarchy_manager", "action": "set_active", "instance_id": -1202, "active": true},
+  {"tool": "hierarchy_manager", "action": "create_empty", "name": "Table"}]}
+```
+
+If no object has the id `-1202`, the answer is:
+
+```json
+{"status": "Partial", "applied": 1, "failed": 1, "skipped": 1, "failed_indexes": [1],
+ "code": "partial", "outcome": "partial", "retryable": false,
+ "message": "Operation 1 failed, see its entry in results; it may have been applied in part. Applied and kept: operation 0. Not run: operation 2. Correct operation 1, then send only operations 1-2 again.",
+ "results": [
+   {"index": 0, "ok": true, "instance_id": -1200},
+   {"index": 1, "ok": false, "error": "Object not found"}]}
+```
+
 ### `unity_component_manager`
-Actions: `add`, `remove`, `inspect`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
+Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
+
+`set_property` takes `property_name`, `value` (any JSON value) and `component_name`. With `component_name` it is the same as `update_properties` with one field. Without it, it edits the object of `instance_id` itself: a field of the GameObject such as `m_Layer`, or a component or asset by its own id. In that form a whole number for an enum is its raw value, and `null` is not accepted.
+
+`read_fields` reads only the named fields of one component: `fields: ["m_Text", "m_Color"]` returns `{status, values: {name: value}}`. Only serialized fields can be read. A short name (`text` for `m_Text`) and a serialized path (`m_LocalPosition.x`) work. `null` means an empty reference or a name that does not exist; `get_schema` lists the names. For a type that cannot be shown, such as `AnimationCurve` or `Gradient`, the value is the name of the type. `unreadable_fields` appears only if Unity could not return a value.
+
+`[SerializeReference]` objects are written out once per top-level field. Another place that points at the same object is `{"_type", "_same_as": "<property path of the first place>"}`, so circles end. After 20 objects inside each other the answer has `"_truncated": true`; to read on, pass the property path in `fields` of raw `inspect_component` or `component_values`. This holds for every method that returns serialized fields.
+
+`"_truncated": true` has a second cause, and then `"_reason": "answer_size"` stands next to it. Unity lists a hidden field a second time below the struct or object in front of it, so the same content can be copied at every level. An answer is the same as without a limit unless the copies in it hold more than 500,000 characters (the JSON of each copy, with everything in it), or reading it takes more than 2,000,000 steps for copies. A step is one look at a field that Unity lists again, or at a property in a copy or in the search for repeated objects; long hidden lists behind a struct can take that many, because each element lists all elements behind it (one list of about 2,000 objects, or two lists of 200 small structs). After either limit, each further copy is cut: an object, a struct or a text longer than 200 characters becomes `{"_type", "_truncated", "_reason"}`, and a list ends with one such entry. What stands at its own place in the answer is not counted and never cut for this reason, so look for it there, and its size has no limit. An answer is therefore at most its own content, the 500,000 characters, the rest of the copied objects that are open at that moment, and one short entry for each place where Unity lists a field again. A copy with the name of an own field of the object replaces that field only where nothing is repeated or cut; where the limits do not allow such copies, the own field is shown, without an entry. The limits count for the whole answer, also when it covers many fields or components; in `diff_scriptable_objects` and `diff_scriptable_object_against_defaults` each side has its own.
 
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 
+`regex` (raw `find_objects`): `query` is a case-insensitive regular expression on the object **name**, `type` is a **component type name** such as `Light` or `Button`, `tag` is a tag; an object must match all that are given. It returns at most 50 `objects`, plus `total` (all matches) and `truncated`. Objects inside prefab files are not returned.
+
+`path` (raw `find_by_path`): `query` is the scene path, for example `Canvas/Shop/Buy`. Inactive objects are found too (`data.active` is then `false`), and `data.path` has the full path. Without a leading `/`, the end of a path is enough if only one object matches (`Shop/Buy`). Several matches are an error that lists their ids. A miss names the deepest part of the path that exists, and its children.
+
 `references` with `symbol: {kind, type, name}` (or flat `kind`/`type`/`name`) calls `nexus.asset_impact` `find_references`; without it the target mode (`target_id` / `target_guid`) is unchanged. `impact` calls `analyze_change_impact` and needs `change` and `type` (`name` for field and method changes). Both accept `paths` and `max_results`.
 
 ### `unity_asset_manager`
-Actions: `search`, `explore`, `create_material`, `import`, `refresh`, `instantiate_prefab`, `create_prefab`, `apply_overrides`, `revert_overrides`.
+Actions: `search`, `explore`, `read`, `update`, `create_material`, `import`, `refresh`, `instantiate_prefab`, `create_prefab`, `apply_overrides`, `revert_overrides`.
 
 `create_material` passes through `path`, `base_color` / `color`, and `emission_color`.
 
+`read` returns all fields of a `ScriptableObject` asset. A field that cannot be read is listed in `errors` and the status is `Partial`. A field with the name of an answer key (`status`, `type`, `name`, `content`) is in `fields_with_reserved_names`; the raw method leaves `content` at the top level. `update` takes `path` and `properties`; a name can be a path such as `levels.Array.data[1].stones`. It returns `{status, path, updated_count, errors}` with `Success`, `Partial` or `Failed`, and saves only this asset. The file gets the whole object as Unity holds it, so also unsaved changes and, in Play Mode, values that the running game changed. An asset is refused if an importer makes it from a source file (for example a style sheet), or if its file is missing or write-protected. A `ScriptableObject` stored inside a prefab can be updated like any other. For a GameObject or component inside a prefab, take the `instance_id` of the GameObject from `explore` and use `unity_component_manager` `update_properties`; the prefab file is written with the next project save.
+
 ### `unity_editor_controller`
-Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`.
+Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`, `look`.
+
+`look` returns a picture of the Game view as an MCP image block, plus its size, `source` and `is_playing`. `instance_id` (an id or a scene path such as `Canvas/Shop/Buy`) crops the picture to one object. `max_dimension` is the long edge, default 768, at most 1568. It works while another app is in front, in Edit Mode and in Play Mode. If Unity cannot give a current picture (Edit Mode, another app in front, and no single main camera), `look` returns an error instead of an old picture. From the command line it writes a file and returns `file_path`.
+
+`read_logs` returns the newest `count` entries (default 100), newest first. `filter` narrows them before `count` is applied. Exactly `error`, `exception`, `warning` or `log` (any case) selects this type; the types are separate, so `error` does not include exceptions. Any other text selects entries whose message or stack trace contains it; it is case-sensitive and not a regular expression. If nothing matches, `hint` explains the filter. Only entries since the last script reload are kept, at most the newest 5,000. The raw method has `filter_type` and `search_text` for the same.
 
 `play` and `pause` need `state` (`true` or `false`); without it they return an error and change nothing. `play` answers `Entering` or `Exiting` at once; call `unity_wait(condition="play_mode", state=...)` to know that the state is reached. `AlreadyInState` means that there was nothing to do.
 
 `get_tool_usage_stats` returns in-memory call counts, average/total durations, `last_error_type`, and sanitized `last_error` with sensitive paths redacted; `reset_tool_usage_stats` resets the counters. Raw `run_tests` returns `status: "Submitted"` after Unity accepts the asynchronous request; it does not claim that execution has begun or completed. `run_tests_wait` triggers `run_tests` and polls raw `get_test_results` from the Python bridge so Unity's main thread is not blocked while the agent waits. If submission is rejected, `run_tests_wait` returns that result without polling.
+
+`play` works while another app is in front. It never brings Unity to the front, neither when Play starts nor when it stops.
+
+`refresh_assets` (and `refresh` of `unity_asset_manager`) answers `status: "Refreshing"` in Edit Mode: the refresh runs on the next editor update. Call `unity_wait` with `condition: "compilation"` before you play, test or read results. `Compiling` means that Unity was still busy and this request was not queued: wait, then refresh again. In Play Mode the refresh runs inside the call and can reload scripts, which resets the running game. Inside `batch_execute` the refresh runs after the whole batch. `compile_failed: true` in the answer means that the code was broken before this refresh. In Play Mode the answer is `Failed` with `code: "compile_errors"` as long as the code does not compile.
+
+If the file of an open scene was changed outside Unity, the answer has `scenes`, one entry per scene with `path` and `result`. `will_reload`: the scene is loaded from disk again, and **all object ids in it become new**. `conflict`: the scene (or an open prefab) has unsaved changes, or the file is gone or empty; the Editor keeps its version, everything else is imported, and `status` is `Partial`. `not_loaded`: Unity does not reload scenes in Play Mode; `status` is `Partial`; refresh again after Play. While there is a conflict, `scene_manager` `save` and `open` overwrite the edit on disk. `unity_wait` with `condition: "compilation"` and `unity_write_and_compile` return `scenes` with what the refreshes since the last such answer really did (`reloaded`, `reload_failed`, `conflict`, `not_loaded`): one entry per scene with its latest result, and each list once. `ids_changed: true` on another result means that the scene was also reloaded before that, so its object ids are new. The raw `is_editor_idle` has the same list and keeps it until a call passes the entries back as `delivered_scenes`; a conflict that is solved drops out at the next refresh. `reload_failed`: the scene was not loaded from disk, the Editor keeps its version, and the Console has the reason. If the file is broken (merge conflict markers, no `%YAML` header, no objects, NUL bytes), the entry has a `reason` text, also in the answer of the refresh with `status: "Partial"`; repair the file, then refresh again. `reloaded` with a `warning` text: the file may have been cut while another program was still writing it, because it does not end with a line break, or because Unity logged an error while it loaded the file and the file does not end with the `SceneRoots` entry that current Unity versions write. The object ids are new. If the file is still being written, wait and refresh again before you save the scene; if the file is complete, the scene can be saved. A file cut exactly at a line end for which Unity logs no error loads without a `warning`. A complete scene from an older Unity version (without `SceneRoots`) that logs an error whenever it loads has the `warning` at every reload.
 
 ### `unity_ui_automation`
 Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_window_rect`, `capture_window_snapshot`, `click`, `input`.
@@ -249,15 +302,19 @@ Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_windo
 ### `unity_wait`
 Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
 
+While the code does not compile, `compilation` ends with `status: "Failed"`, `code: "compile_errors"` and `compile_failed: true`, also after `clear_logs`; `editor_idle` says `Ready` with `compile_failed: true`.
+
 ### `unity_playerprefs_manager`
 Actions: `get`, `set`, `delete`, `list`.
+
+`set` takes `key` and `value`, or `values` with 1 to 50 entries: `{"Level": 5, "Volume": 0.5, "Name": "Ann"}`. With `values`, whole numbers are stored as int, decimal numbers as float, text as string; the answer lists the stored type of each key under `written`. With `key` and `value`, everything is stored as text unless `type` is given. If the game reads a float and the value is whole, pass `type: "float"`, which is then valid for all entries. `delete` takes `key`, or `keys` with 1 to 50 names; `all` is not allowed there. A bad entry is reported before anything is written. If single keys fail in Unity, `status` is `Partial` or `Failed`, and `failed` names them. A missing `key` or `value`, or `null`, is an error, also in the raw methods.
 
 Deleting every PlayerPrefs entry requires `action: "delete"`, `key: "all"`, and `confirm: true`; this operation is not undoable.
 
 ### `unity_write_and_compile`
 Writes one or more files, waits for Unity compilation/import work, and returns compiler errors.
 
-This is the public MCP bridge macro for code edits. Pass `confirm: true` when writing `.cs` files because Unity compilation is triggered. Use it instead of old internal or stale documentation references to `unity_apply_code_change`.
+This is the public MCP bridge macro for code edits. Pass `confirm: true` when writing `.cs` files because Unity compilation is triggered. Use it instead of old internal or stale documentation references to `unity_apply_code_change`. All `files` entries are checked before the first write: if one has no `path` or no `content`, the call returns an error and no file is written. Code that does not compile is always `Failed` with `code: "compile_errors"`; `compiler_errors` can be empty if the error is older than the call.
 
 Raw `attach_script`, `write_file`, and `write_files_batch` calls also require `confirm: true` before writing `.cs` files.
 
