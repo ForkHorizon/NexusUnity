@@ -27,7 +27,8 @@ namespace UnityMCP.Editor
         /// How many steps one answer may take for its copies: looking at a field that Unity lists again, looking for a
         /// repeated object, writing a property of a copy. The time for an answer can grow faster than its length, so
         /// this has a limit of its own. Answers that fit the other limit took up to about 100,000 steps in random graphs
-        /// and trees. Only a list of about 2,000 hidden objects or more needs all of them: each lists all behind it.
+        /// and trees. Long hidden lists can need all of them, because each element lists all elements behind it: one list
+        /// of about 2,000 objects, or two lists of 200 small structs.
         /// </summary>
         private const int MaxCopySteps = 2000000;
 
