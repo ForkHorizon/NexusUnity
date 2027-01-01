@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using UnityEditor;
 using UnityEngine;
 using Newtonsoft.Json.Linq;
@@ -139,7 +141,7 @@ namespace UnityMCP.Editor
         {
             // The auditor runs synchronously on the main thread
             string report = ProjectAuditorWrapper.RunAudit(silent: true);
-            return JToken.Parse(report);
+            return NexusJson.Parse(report);
         }
 
         private static JToken SetSelection(JToken p)
@@ -214,10 +216,6 @@ namespace UnityMCP.Editor
 
         private static JToken TogglePlayMode(JToken p)
         {
-            #if UNITY_EDITOR_OSX
-            AppNapBypass.ScheduleActivation();
-            #endif
-
             // While a compile runs, the flag may still describe the one before it.
             bool compileErrors = EditorUtility.scriptCompilationFailed && !EditorApplication.isCompiling;
             return RequestPlayState(ReadOptionalBool(p, "value"), EditorApplication.isPlaying,
@@ -242,22 +240,64 @@ namespace UnityMCP.Editor
 
         private static JToken SetProperty(JToken p)
         {
-            if (p == null || p["instance_id"] == null || p["property_name"] == null || p["value"] == null)
-                throw new System.Exception("instance_id, property_name, and value are required");
+            JObject args = p as JObject;
+            string name = args?["property_name"]?.ToString();
+            if (args?["instance_id"] == null || args["value"] == null || string.IsNullOrEmpty(name))
+                throw new Exception("set_property needs instance_id, property_name and value. Nothing was changed.");
 
-            var obj = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p));
-            if (obj == null) throw new System.Exception("Object not found");
+            JToken value = args["value"];
+            string componentName = args["component_name"]?.ToString();
+            if (!string.IsNullOrEmpty(componentName))
+            {
+                return UpdateComponent(new JObject
+                {
+                    ["instance_id"] = args["instance_id"],
+                    ["component_name"] = componentName,
+                    ["properties"] = new JObject { [name] = value }
+                });
+            }
+            if (value.Type == JTokenType.Null)
+                throw new Exception("set_property needs a value. To clear a reference, send null together with component_name, or use update_properties. Nothing was changed.");
 
-            SerializedObject so = new SerializedObject(obj);
-            SerializedProperty prop = so.FindProperty(p["property_name"].ToString());
-            
-            if (prop == null) throw new System.Exception($"Property '{p["property_name"]}' not found on {obj.name}");
+            var obj = IdToObject(ExtractId(args));
+            if (obj == null) throw new Exception("Object not found. Nothing was changed.");
 
-            Undo.RecordObject(obj, $"Set {p["property_name"]}");
-            ApplySimpleJTokenValue(prop, p["value"], "Value type not supported for surgical edit yet");
+            var so = new SerializedObject(obj);
+            // Exact names on a GameObject: a loose one would hit m_Icon or m_Layer when a component was meant.
+            SerializedProperty prop = obj is GameObject ? so.FindProperty(name) : FindPropertyFuzzy(so, name);
+            if (prop == null) throw new Exception(PropertyNotFoundText(so, name) + " Nothing was changed.");
+
+            Undo.RecordObject(obj, $"Set {name}");
+            try { ApplySingleEdit(prop, value); }
+            catch (Exception e) { throw new Exception(e.Message + " Nothing was changed."); }
 
             so.ApplyModifiedProperties();
             return new JObject { ["status"] = "Success", ["message"] = "Property updated" };
+        }
+
+        /// <summary>Says that the edited object has no such field, and for a GameObject which of its components have it.</summary>
+        private static string PropertyNotFoundText(SerializedObject so, string name)
+        {
+            UnityEngine.Object obj = so.targetObject;
+            if (!(obj is GameObject go)) return $"Property '{name}' not found on {obj.GetType().Name} '{obj.name}'.";
+
+            var owners = new List<string>();
+            foreach (Component component in go.GetComponents<Component>())
+            {
+                if (component == null) continue; // its script is missing
+                SerializedProperty hit = FindPropertyFuzzy(new SerializedObject(component), name);
+                string type = component.GetType().Name;
+                if (hit != null && so.FindProperty(hit.propertyPath) == null && !owners.Contains(type)) owners.Add(type);
+            }
+
+            string id = go.GetRawId().ToString(CultureInfo.InvariantCulture);
+            string text = $"Property '{name}' is not a field of GameObject '{go.name}' (instance_id {id})";
+            if (owners.Count > 0)
+                return $"{text}. These components have it: {string.Join(", ", owners)}. Send the call again with component_name \"{owners[0]}\", or use update_properties.";
+
+            SerializedProperty similar = FindPropertyFuzzy(so, name);
+            string hint = similar != null ? $" The GameObject has '{similar.propertyPath}'." : "";
+            return $"{text}, and no component of it has one with that name.{hint}";
         }
 
         /// <summary>Returns current editor state flags.</summary>

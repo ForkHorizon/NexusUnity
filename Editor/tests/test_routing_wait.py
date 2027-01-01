@@ -19,6 +19,15 @@ def _idle(reason: str, compile_epoch: int, reload_epoch: int, ready: bool = True
     }
 
 
+OLD_CODE = "The code does not compile; Unity runs the OLD code."
+
+
+def _broken(reason: str, compile_epoch: int, reload_epoch: int, ready: bool = True) -> dict[str, Any]:
+    answer = _idle(reason, compile_epoch, reload_epoch, ready)
+    answer["result"]["compile_failed"] = True
+    return answer
+
+
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -101,6 +110,130 @@ class WaitForCompilationTests(unittest.TestCase):
 
         self.assertEqual(expected_response, response)
         mock_wait_for_compilation.assert_called_once_with(timeout=12.0, start_time=55.0)
+
+    def test_wait_passes_the_scene_report_on(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        poll = _idle("already_ready", 1, 1)
+        poll["result"]["scenes"] = scenes
+        response, _mock_call_unity = self._run([poll])
+        self.assertEqual("Ready", response["result"]["status"])
+        self.assertEqual(scenes, response["result"].get("scenes"))
+
+        response, _mock_call_unity = self._run([_idle("already_ready", 1, 1)])
+        self.assertNotIn("scenes", response["result"])
+
+        poll["result"].update(ready=False, reason="script_write")
+        response, _mock_call_unity = self._run([poll, poll, poll], timeout=0.3)
+        self.assertEqual("Timeout", response["result"]["status"])
+        self.assertNotIn("scenes", response["result"], "the list could be the one of an older refresh")
+
+    def test_write_and_compile_passes_the_scene_report_on(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "conflict", "reason": "unsaved_scene"}]
+        args = {"files": [{"path": "Assets/Probe.cs", "content": "// probe"}]}
+        for report in (scenes, None):
+            poll = _idle("already_ready", 1, 1)
+            if report:
+                poll["result"]["scenes"] = report
+            answers = {"is_editor_idle": poll, "read_logs": {"result": {"logs": []}}}
+            with patch(
+                "nexus_bridge._transport.call_unity",
+                side_effect=lambda method, _params=None, known=answers: known.get(method, {"result": {}}),
+            ):
+                result = routing.route_tool("write_and_compile", args)["result"]
+            self.assertEqual("Ready", result["status"])
+            self.assertEqual(report, result.get("scenes"))
+
+    def _delivered(self, tool: str, args: dict[str, Any], poll: dict[str, Any]) -> tuple[dict[str, Any], list[Any]]:
+        """Call the tool; return its result and the scene lists that the bridge named as delivered."""
+        calls: list[Any] = []
+
+        def answer(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+            if method != "is_editor_idle":
+                return {"result": {"logs": []}}
+            if params:
+                calls.append(params["delivered_scenes"])
+            return poll
+
+        clock = _Clock()
+        with (
+            patch("nexus_bridge._transport.call_unity", side_effect=answer),
+            patch("nexus_bridge.routes_editor.time.time", clock.time),
+            patch("nexus_bridge.routes_editor.time.sleep", clock.sleep),
+        ):
+            return routing.route_tool(tool, args)["result"], calls
+
+    def test_an_answer_with_scenes_tells_unity_that_they_are_delivered(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        poll = _idle("already_ready", 1, 1)
+        poll["result"]["scenes"] = scenes
+        files = {"files": [{"path": "Assets/Probe.cs", "content": "// probe"}]}
+        for tool, args in (("wait", {"condition": "compilation"}), ("write_and_compile", files)):
+            with self.subTest(tool=tool):
+                result, delivered = self._delivered(tool, args, poll)
+                self.assertEqual(scenes, result.get("scenes"))
+                self.assertEqual([scenes], delivered)
+
+    def test_an_answer_without_scenes_leaves_them_for_the_next_one(self) -> None:
+        blocked = _idle("script_write", 1, 1, ready=False)
+        blocked["result"]["scenes"] = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        idle = _idle("already_ready", 1, 1)
+        idle["result"]["scenes"] = blocked["result"]["scenes"]
+        for condition, poll in (("compilation", blocked), ("editor_idle", idle)):
+            with self.subTest(condition=condition):
+                args = {"condition": condition, "timeout_seconds": 1}
+                result, delivered = self._delivered("wait", args, poll)
+                self.assertNotIn("scenes", result)
+                self.assertEqual([], delivered)
+
+    def test_compilation_wait_fails_when_code_is_broken(self) -> None:
+        polls = (
+            [_broken("already_ready", 5, 4)],
+            [_idle("script_write", 4, 4, ready=False), None, _broken("ready", 5, 4)],
+        )
+        for responses in polls:
+            with self.subTest(polls=len(responses)):
+                result = self._run(responses)[0]["result"]
+                self.assertEqual("Failed", result["status"])
+                self.assertIs(False, result["ready"])
+                self.assertEqual("compile_errors", result.get("code"))
+                self.assertIs(True, result.get("compile_failed"))
+                self.assertIn(OLD_CODE, result.get("hint", ""))
+
+    def test_compilation_wait_is_ready_when_code_compiles(self) -> None:
+        blocked = _broken("script_write", 4, 4, ready=False)
+        repaired = _idle("ready", 5, 5)
+        repaired["result"]["compile_failed"] = False
+        result = self._run([blocked, repaired])[0]["result"]
+        self.assertEqual("Ready", result["status"])
+        for key in ("code", "compile_failed", "hint"):
+            self.assertNotIn(key, result)
+
+    def test_broken_code_ends_the_wait_without_a_new_epoch(self) -> None:
+        blocked = _idle("script_write", 4, 4, ready=False)
+        result = self._run([blocked, *[_broken("ready", 4, 4)] * 200])[0]["result"]
+        self.assertEqual("Failed", result["status"])
+        self.assertEqual("compile_errors", result.get("code"))
+
+    def test_broken_code_keeps_the_scene_report(self) -> None:
+        scenes = [{"path": "Assets/Main.unity", "result": "reloaded"}]
+        poll = _broken("ready", 5, 4)
+        poll["result"]["scenes"] = scenes
+        files = {"files": [{"path": "Assets/Probe.cs", "content": "// probe"}]}
+        for tool, args in (("wait", {"condition": "compilation"}), ("write_and_compile", files)):
+            with self.subTest(tool=tool):
+                result, delivered = self._delivered(tool, args, poll)
+                self.assertEqual("Failed", result["status"])
+                self.assertEqual(scenes, result.get("scenes"))
+                self.assertEqual([scenes], delivered)
+
+    def test_editor_idle_wait_names_broken_code(self) -> None:
+        for poll, keys in ((_broken("ready", 5, 4), True), (_idle("ready", 5, 4), False)):
+            with self.subTest(broken=keys), patch("nexus_bridge._transport.call_unity", return_value=poll):
+                result = routing.route_tool("wait", {"condition": "editor_idle"})["result"]
+                self.assertEqual("Ready", result["status"])
+                self.assertEqual(keys, result.get("compile_failed", False))
+                self.assertEqual(keys, OLD_CODE in result.get("hint", ""))
+                self.assertEqual(keys, "hint" in result)
 
 
 class UiAutomationRoutingTests(unittest.TestCase):

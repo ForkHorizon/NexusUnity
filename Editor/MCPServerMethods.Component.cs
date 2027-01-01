@@ -141,7 +141,7 @@ namespace UnityMCP.Editor
             {
                 string jsonData = p["json_data"].ToString();
                 if (!string.IsNullOrEmpty(jsonData))
-                    data = JObject.Parse(jsonData);
+                    data = NexusJson.Parse(jsonData);
             }
 
             if (data == null) return "No data provided";

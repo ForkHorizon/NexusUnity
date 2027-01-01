@@ -75,6 +75,8 @@ _routing = importlib.import_module("nexus_bridge.routing")
 STATIC_TOOLS = _schemas.MCP_TOOLS
 STATIC_RESOURCES = _schemas.STATIC_RESOURCES
 route_tool = _routing.route_tool
+agent_error = _routing.agent_error
+json_type_name = importlib.import_module("nexus_bridge.routes_base").json_type_name
 
 logger = logging.getLogger("nexus_bridge")
 
@@ -83,6 +85,14 @@ RESOURCE_FILES = {
     "unity://docs/api-reference": "API_REFERENCE.MD",
     "unity://docs/setup": "README.md",
 }
+_INTERNAL_ERROR_HINT = (
+    "The Nexus bridge failed while it handled this call. "
+    "Part of it may already have run: read the state back before you send it again."
+)
+
+
+class _InvalidParamsError(ValueError):
+    """A request whose ``params`` have the wrong shape; nothing was sent to Unity."""
 
 
 def read_resource(uri: str) -> dict[str, Any]:
@@ -138,27 +148,37 @@ def _parse_cli_args(argv: list[str]) -> tuple[str, dict[str, Any]]:
 def _run_cli_mode() -> None:
     """Direct command execution: `nexus_unity_bridge.py <tool> key=value ...`."""
     method, args = _parse_cli_args(sys.argv[1:])
+    if method == "editor_controller" and args.get("action") == "look" and args.get("delivery") is None:
+        args["delivery"] = "file"  # A terminal cannot show base64, so name a file instead.
     logger.debug("CLI Mode: Calling %s with %s", method, args)
     print(json.dumps(route_tool(method, args), indent=2))
 
 
-def _handle_tool_call(request: dict, req_id) -> dict:
-    params = request.get("params", {})
-    name = params.get("name", "").replace("unity_", "")
-    args = params.get("arguments", {})
+def _object_or_empty(value: Any, key: str) -> dict:
+    """The object itself, or an empty one for null, which counts as not given."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise _InvalidParamsError(f"'{key}' must be an object, got {json_type_name(value)}.")
+    return value
 
-    unity_res = route_tool(name, args)
+
+def _handle_tool_call(request: dict, req_id) -> dict:
+    params = _object_or_empty(request.get("params"), "params")
+    name = params.get("name")
+    if not isinstance(name, str) or not name:
+        raise _InvalidParamsError(f"'name' must be a non-empty string, got {json_type_name(name)}.")
+    args = _object_or_empty(params.get("arguments"), "arguments")
+
+    unity_res = route_tool(name.replace("unity_", ""), args)
     if "error" in unity_res:
-        return {"jsonrpc": "2.0", "id": req_id, "error": unity_res["error"]}
+        return {"jsonrpc": "2.0", "id": req_id, "error": agent_error(unity_res["error"])}
 
     result_content = unity_res.get("result", unity_res)
     if isinstance(result_content, dict) and "content" in result_content:
         return {"jsonrpc": "2.0", "id": req_id, "result": result_content}
-    return {
-        "jsonrpc": "2.0",
-        "id": req_id,
-        "result": {"content": [{"type": "text", "text": json.dumps(result_content)}]},
-    }
+    text = json.dumps(result_content, separators=(",", ":"), ensure_ascii=False)
+    return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text}]}}
 
 
 def _rpc_initialize(_request: dict, req_id: Any) -> dict:
@@ -179,8 +199,10 @@ def _rpc_list_resources(_request: dict, req_id: Any) -> dict:
 
 
 def _rpc_read_resource(request: dict, req_id: Any) -> dict:
-    resource_response = read_resource(request.get("params", {}).get("uri", ""))
-    return {"jsonrpc": "2.0", "id": req_id, **resource_response}
+    uri = _object_or_empty(request.get("params"), "params").get("uri")
+    if not isinstance(uri, str):
+        raise _InvalidParamsError(f"'uri' must be a string, got {json_type_name(uri)}.")
+    return {"jsonrpc": "2.0", "id": req_id, **read_resource(uri)}
 
 
 def _rpc_call_tool(request: dict, req_id: Any) -> dict:
@@ -201,17 +223,29 @@ _RPC_METHODS = {
 }
 
 
-def _handle_rpc_request(request: dict):
+def _rpc_error(req_id: Any, code: int, message: str) -> dict:
+    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+
+def _handle_rpc_request(request: Any):
     """Build a JSON-RPC response for one request, or None when there is nothing
     to send back (a notification with no id)."""
+    if not isinstance(request, dict):
+        return _rpc_error(None, -32600, f"Invalid Request: expected one object, got {json_type_name(request)}.")
     method = request.get("method")
     req_id = request.get("id")
     handler = _RPC_METHODS.get(method) if isinstance(method, str) else None
-    if handler is not None:
+    if handler is None:
+        return None if req_id is None else _rpc_error(req_id, -32601, "Method not found")
+    try:
         return handler(request, req_id)
-    if req_id is not None:
-        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "Method not found"}}
-    return None
+    except _InvalidParamsError as error:
+        logger.warning("Request %s refused: %s", req_id, error)
+        response = _rpc_error(req_id, -32602, f"Invalid params: {error}")
+    except Exception as error:
+        logger.exception("Request %s failed in the bridge", req_id)
+        response = _rpc_error(req_id, -32603, f"{type(error).__name__}: {error}. {_INTERNAL_ERROR_HINT}")
+    return None if req_id is None else response
 
 
 def main() -> None:
@@ -245,7 +279,16 @@ def main() -> None:
             sys.stdout.flush()
         except (BrokenPipeError, OSError):
             logger.info("Stdout closed. Shutting down bridge.")
+            # Python flushes sys.stdout again at exit. The unsent answer is still in its buffer, so that
+            # flush would fail too and turn the exit code into 120.
+            sys.stdout = None
             break
+
+    # The same flush at exit hits sys.stderr, which is closed too when the client process is gone.
+    try:
+        sys.stderr.flush()
+    except (AttributeError, OSError, ValueError):
+        sys.stderr = None
 
 
 if __name__ == "__main__":

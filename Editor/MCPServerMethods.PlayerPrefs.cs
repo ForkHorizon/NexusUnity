@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -20,9 +21,16 @@ namespace UnityMCP.Editor
             _methods["list_player_prefs"] = ListPlayerPrefs;
         }
 
+        private static string RequirePlayerPrefKey(JToken p)
+        {
+            string key = p?["key"]?.ToString();
+            if (string.IsNullOrEmpty(key)) throw new ArgumentException("key is required");
+            return key;
+        }
+
         private static JToken GetPlayerPref(JToken p)
         {
-            string key = p["key"].ToString();
+            string key = RequirePlayerPrefKey(p);
             string type = p["type"]?.ToString() ?? "string";
             
             if (type == "int") return PlayerPrefs.GetInt(key, p["default"]?.Value<int>() ?? 0);
@@ -32,13 +40,17 @@ namespace UnityMCP.Editor
 
         private static JToken SetPlayerPref(JToken p)
         {
-            string key = p["key"].ToString();
+            string key = RequirePlayerPrefKey(p);
             string type = p["type"]?.ToString() ?? "string";
             JToken value = p["value"];
-            
+            if (value == null || value.Type == JTokenType.Null)
+            {
+                throw new ArgumentException("value is required. Nothing was written. To remove a saved value use delete_player_pref.");
+            }
+
             if (type == "int") PlayerPrefs.SetInt(key, value.Value<int>());
             else if (type == "float") PlayerPrefs.SetFloat(key, value.Value<float>());
-            else PlayerPrefs.SetString(key, value.ToString());
+            else PlayerPrefs.SetString(key, value is JValue text ? text.ToString(CultureInfo.InvariantCulture) : value.ToString());
             
             PlayerPrefs.Save();
             return "Success";

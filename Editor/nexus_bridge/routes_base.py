@@ -11,6 +11,12 @@ JsonObject = dict[str, Any]
 JsonRpcResponse = dict[str, Any]
 ActionHandler = Callable[[JsonObject], JsonRpcResponse]
 
+COMPILE_FAILED_HINT = (
+    'The code does not compile; Unity runs the OLD code. unity_editor_controller(action="read_logs") shows the '
+    "errors; if it shows none, the list was cleared and only Unity's Console window still has them. "
+    "After a repair call refresh_assets, then wait again."
+)
+
 
 def _dispatch(handlers: Mapping[str, ActionHandler], action: Any, args: JsonObject) -> JsonRpcResponse | None:
     """Run the handler registered for ``action``; None when the action is unknown or not a string."""
@@ -29,13 +35,36 @@ def _first_present(*values: Any) -> Any:
     return None
 
 
-def _alias(action_name: str | None, aliases: Mapping[str, str]) -> str | None:
-    if action_name is None:
-        return None
-    return aliases.get(action_name, action_name)
+def json_type_name(value: Any) -> str:
+    """The JSON name of a value for an error text; an empty text gets its own name."""
+    if value is None:
+        return "null"
+    if value == "":
+        return "empty string"
+    # bool stands before the numbers: in Python True is an int.
+    names = {str: "string", bool: "boolean", int: "number", float: "number", list: "array", dict: "object"}
+    return names.get(type(value), type(value).__name__)
 
 
-def _invalid_action(action_name: str | None, valid_actions: Sequence[str]) -> JsonRpcResponse:
+def _alias(action_name: Any, aliases: Mapping[str, str]) -> Any:
+    """The canonical action name; a value that is not text stays as it is and becomes an invalid action."""
+    return aliases.get(action_name, action_name) if isinstance(action_name, str) else action_name
+
+
+def _invalid_params(message: str) -> JsonRpcResponse:
+    return {"error": {"code": -32602, "message": f"Invalid params: {message}"}}
+
+
+def _number_error(args: JsonObject, *keys: str) -> JsonRpcResponse | None:
+    """An error for the first of ``keys`` that is neither null nor a number, else None."""
+    for key in keys:
+        value = args.get(key)
+        if value is not None and json_type_name(value) != "number":
+            return _invalid_params(f"'{key}' must be a number, got {json_type_name(value)}.")
+    return None
+
+
+def _invalid_action(action_name: Any, valid_actions: Sequence[str]) -> JsonRpcResponse:
     valid = ", ".join(valid_actions)
     error_payload = {
         "code": -32602,
@@ -51,10 +80,33 @@ def _result_object(response: JsonRpcResponse | None) -> JsonObject:
     return result_payload if isinstance(result_payload, dict) else {}
 
 
+def _compile_failed_keys(state: JsonObject) -> JsonObject:
+    """Extra answer keys while the code is broken; empty when it compiles, or when an older package does not say."""
+    return {"compile_failed": True, "hint": COMPILE_FAILED_HINT} if state.get("compile_failed") is True else {}
+
+
 def _error_object(response: JsonRpcResponse | None) -> JsonObject | None:
     if not response:
         return None
     return response.get("error")
+
+
+def _error_data(error: Any) -> JsonObject:
+    """The fields of an error (code, outcome, retryable); empty when it has none."""
+    data = error.get("data") if isinstance(error, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def agent_error(error: Any) -> Any:
+    """The error without its C# stack trace, which only helps people who work on the package."""
+    data = error.get("data") if isinstance(error, dict) else None
+    if not isinstance(data, dict) or "stackTrace" not in data:
+        return error
+    cleaned = {key: value for key, value in error.items() if key != "data"}
+    rest = {key: value for key, value in data.items() if key != "stackTrace"}
+    if rest:
+        cleaned["data"] = rest
+    return cleaned
 
 
 def _transform_params(args: JsonObject, instance_id: int | None = None) -> JsonObject:
@@ -81,5 +133,18 @@ def _apply_created_transform(response: JsonRpcResponse, args: JsonObject) -> Jso
         return response
     transform_response = _transport.call_unity("set_transform", params)
     if transform_response and "error" in transform_response:
+        if _error_data(transform_response["error"]).get("code") == "timeout":
+            return _created_without_transform(instance_id)
         return transform_response
     return response
+
+
+def _created_without_transform(instance_id: int) -> JsonRpcResponse:
+    """The timeout of the second call alone would make the agent create the object again."""
+    message = (
+        f"The object was created (instance_id {instance_id}), but Unity was too busy to set its position, rotation or "
+        'scale. Do not create it again. Wait with unity_wait(condition="editor_idle"), then call '
+        f'unity_hierarchy_manager(action="set_transform", instance_id={instance_id}) with the same values.'
+    )
+    data = {"code": "timeout", "outcome": "partial", "retryable": False, "instance_id": instance_id}
+    return {"error": {"code": -32000, "message": message, "data": data}}

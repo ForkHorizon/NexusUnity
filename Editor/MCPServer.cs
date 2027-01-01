@@ -34,6 +34,7 @@ namespace UnityMCP.Editor
         public static int SessionGeneration { get; private set; }
         internal const string AuthTokenEnvironmentVariable = "NEXUS_UNITY_AUTH_TOKEN";
         internal const string AuthTokenHeaderName = "X-Nexus-Unity-Token";
+        internal const string TimeoutHeaderName = "X-Nexus-Timeout-Ms";
         private static string _authToken;
         public static DateTime LastMainThreadTickUtc { get; private set; }
         public static bool IsCompilingCached { get; private set; }
@@ -101,6 +102,9 @@ namespace UnityMCP.Editor
         [InitializeOnLoadMethod]
         internal static void Init()
         {
+            // An import worker loads the package too, but it must never take the Editor's port or touch its token.
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+
             if (_mainThreadId == -1) _mainThreadId = Thread.CurrentThread.ManagedThreadId;
             _mainThreadQueue = _mainThreadQueue ?? new ConcurrentQueue<Action>();
             _logs = _logs ?? new ConcurrentQueue<LogEntry>();
@@ -120,7 +124,6 @@ namespace UnityMCP.Editor
 
             SyncRunInBackgroundAfterLoad();
             #if UNITY_EDITOR_OSX
-            AppNapBypass.CacheApplicationPath();
             AppNapBypass.Enable();
             #endif
             MCPServerMethods.Init();
@@ -132,7 +135,7 @@ namespace UnityMCP.Editor
             ParseCommandLineArgs();
             _port = _cliPortOverride ?? MCPSettings.Port;
 
-            if (EditorPrefs.GetBool(StablePrefsKey, false)) ScheduleAutoStart();
+            if (AutoStartWanted) ScheduleAutoStart();
 
             #if UNITY_EDITOR_OSX
             _postCompileFramesToWait = 15;
@@ -158,20 +161,41 @@ namespace UnityMCP.Editor
             EditorApplication.playModeStateChanged += HandleRunInBackgroundPlayModeChange;
         }
 
-        // Restart intent was persisted in EditorPrefs, so start the server a few
-        // frames after the reload settles rather than during Init itself.
-        private static void ScheduleAutoStart()
+        /// <summary>The editor tick after a script load on which the server starts.</summary>
+        internal const int AutoStartTick = 1;
+        private static int _autoStartTicksLeft;
+
+        /// <summary>The saved wish to run: set by <see cref="Start"/>, cleared by <see cref="Stop"/>.</summary>
+        internal static bool AutoStartWanted
         {
-            int framesToWait = 60;
-            EditorApplication.CallbackFunction autoStart = null;
-            autoStart = () => {
-                if (framesToWait-- <= 0) {
-                    EditorApplication.update -= autoStart;
-                    if (_state != ServerState.Running) Start();
-                }
-            };
-            EditorApplication.update += autoStart;
+            get => EditorPrefs.GetBool(StablePrefsKey, false);
+            set => EditorPrefs.SetBool(StablePrefsKey, value);
         }
+
+        // Not inside Init: other packages and the asset database are not ready while scripts load.
+        internal static void ScheduleAutoStart()
+        {
+            _autoStartTicksLeft = AutoStartTick;
+            EditorApplication.update -= HandleAutoStartTick;
+            EditorApplication.update += HandleAutoStartTick;
+        }
+
+        // Asks for the wish now, not when it was scheduled: Stop may have been called in between.
+        internal static void HandleAutoStartTick()
+        {
+            if (--_autoStartTicksLeft > 0) return;
+            EditorApplication.update -= HandleAutoStartTick;
+            if (ShouldAutoStart(AssetDatabase.IsAssetImportWorkerProcess(), AutoStartWanted, _state)) Start();
+        }
+
+        internal static bool ShouldAutoStart(bool isImportWorker, bool startWanted, ServerState state) =>
+            !isImportWorker && startWanted && state != ServerState.Running && state != ServerState.Starting;
+
+        /// <summary>Decides whether the remembered app gets the focus back after a script load.</summary>
+        // Never around a Play start: the game would lose focus in its first frames, and games
+        // that pause on focus loss would pause themselves.
+        internal static bool ShouldReturnFocus(bool playIsStartingOrRunning, string storedApp) =>
+            !playIsStartingOrRunning && !string.IsNullOrEmpty(storedApp);
 
         #if UNITY_EDITOR_OSX
         private static int _postCompileFramesToWait = 15;
@@ -182,7 +206,11 @@ namespace UnityMCP.Editor
             if (_postCompileFramesToWait <= 0)
             {
                 EditorApplication.update -= HandlePostCompileFocusReturn;
-                AppNapBypass.ReturnToPreviousApp();
+                // isPlaying can still be false while Play is starting.
+                if (ShouldReturnFocus(EditorApplication.isPlayingOrWillChangePlaymode, AppNapBypass.PreviousApp))
+                    AppNapBypass.ReturnToPreviousApp();
+                else
+                    AppNapBypass.ForgetPreviousApp();
             }
         }
         #endif

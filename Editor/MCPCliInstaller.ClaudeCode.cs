@@ -93,7 +93,7 @@ namespace UnityMCP.Editor
         {
             if (File.Exists(path))
             {
-                try { return JObject.Parse(File.ReadAllText(path)); }
+                try { return NexusJson.Parse(File.ReadAllText(path)); }
                 catch { return new JObject(); }
             }
             return new JObject();

@@ -221,6 +221,56 @@ class RunTestsWaitTests(unittest.TestCase):
         )
         self.assertEqual(2, mock_call_unity.call_count)
 
+    def _run_with_clock(self, answers: list[dict[str, Any]], clock: list[float]) -> tuple[dict[str, Any], int]:
+        """The answer of run_tests_wait with a limit of 5 s, and how many calls it sent."""
+        with (
+            patch("nexus_bridge._transport.call_unity", side_effect=answers) as mock_call_unity,
+            patch("nexus_bridge.routes_editor.time.time", side_effect=clock),
+            patch("nexus_bridge.routes_editor.time.sleep"),
+        ):
+            return routing._run_tests_wait({"timeout_seconds": 5.0}), mock_call_unity.call_count
+
+    def test_run_tests_wait_keeps_polling_while_the_main_thread_is_busy(self) -> None:
+        new_results = {"result": {"status": "Success", "timestamp_utc": "2026-06-11T00:00:09Z"}}
+        answers = [
+            _OLD_RESULTS,
+            {"result": {"status": "Submitted"}},
+            _main_thread_timeout("not_applied"),
+            new_results,
+        ]
+
+        response, _ = self._run_with_clock(answers, [0.0, 0.0, 1.0, 2.0])
+
+        self.assertEqual("2026-06-11T00:00:09Z", response["result"]["timestamp_utc"])
+
+    def test_run_tests_wait_reports_the_busy_main_thread_on_timeout(self) -> None:
+        busy = _main_thread_timeout("unknown")
+
+        response, _ = self._run_with_clock(
+            [_OLD_RESULTS, {"result": {"status": "Submitted"}}, busy], [0.0, 0.0, 5.1, 5.1]
+        )
+
+        self.assertEqual("Timeout", response["result"]["status"])
+        self.assertEqual(busy["error"]["message"], response["result"]["last_error"])
+
+    def test_run_tests_wait_starts_nothing_when_the_first_read_times_out(self) -> None:
+        busy = _main_thread_timeout("not_applied")
+
+        response, calls = self._run_with_clock([busy, {"result": {"status": "Submitted"}}, _OLD_RESULTS], [0.0] * 5)
+
+        self.assertEqual((busy, 1), (response, calls))
+
+
+_OLD_RESULTS: dict[str, Any] = {"result": {"status": "Success", "timestamp_utc": "2026-06-11T00:00:00Z"}}
+
+
+def _main_thread_timeout(outcome: str) -> dict[str, Any]:
+    """The server's error for a call that did not start in time, or that is still running."""
+    not_started = outcome == "not_applied"
+    message = "Unity was busy for 40 s" if not_started else "'get_test_results' is STILL RUNNING"
+    data = {"code": "timeout", "outcome": outcome, "retryable": not_started}
+    return {"error": {"code": -32000, "message": message, "data": data}}
+
 
 class PlayAndPauseStateTests(unittest.TestCase):
     def test_play_without_state_is_an_error_and_calls_nothing(self) -> None:
@@ -249,6 +299,58 @@ class PlayAndPauseStateTests(unittest.TestCase):
 
                 self.assertEqual({"error": {"code": -32602, "message": message}}, response)
                 mock_call_unity.assert_not_called()
+
+
+class WriteErrorTests(unittest.TestCase):
+    def test_write_errors_have_no_stack_trace(self) -> None:
+        failed = {"error": {"code": -32000, "message": "disk full", "data": {"stackTrace": "at X"}}}
+        with patch("nexus_bridge._transport.call_unity", return_value=failed):
+            response = routing._route_write_and_compile({"files": [{"path": "Assets/A.cs", "content": "a"}]})
+
+        self.assertEqual({"code": -32000, "message": "disk full"}, response["result"]["errors"][0]["error"])
+
+
+class WaitArgumentTests(unittest.TestCase):
+    def _assert_refused(self, response: dict[str, Any], mock_call_unity: Any) -> None:
+        self.assertEqual(-32602, response["error"]["code"])
+        self.assertIn("must be a number", response["error"]["message"])
+        mock_call_unity.assert_not_called()
+
+    def test_run_tests_wait_rejects_text_numbers_before_the_run_starts(self) -> None:
+        failed = {"error": {"code": -1, "message": "x"}}
+        for args in ({"timeout_seconds": "5"}, {"poll_interval_seconds": "1"}):
+            with (
+                self.subTest(args=args),
+                patch("nexus_bridge._transport.call_unity", return_value=failed) as mock_call_unity,
+            ):
+                self._assert_refused(routing._run_tests_wait(args), mock_call_unity)
+
+    def test_run_tests_wait_null_means_default(self) -> None:
+        submitted = {"result": {"status": "Submitted"}}
+        with (
+            patch("nexus_bridge._transport.call_unity", return_value=submitted),
+            patch("nexus_bridge.routes_editor._poll_test_results", return_value=({"result": {}}, None)) as poll,
+            patch("nexus_bridge.routes_editor.time.time", return_value=10.0),
+        ):
+            routing._run_tests_wait({})
+            routing._run_tests_wait({"timeout_seconds": None, "poll_interval_seconds": None})
+
+        without, with_null = poll.call_args_list
+        self.assertEqual(without, with_null)
+
+    def test_wait_checks_timeout_type_and_null_means_default(self) -> None:
+        for timeout in ("5", True):
+            with self.subTest(timeout=timeout), patch("nexus_bridge._transport.call_unity") as mock_call_unity:
+                args = {"condition": "editor_idle", "timeout_seconds": timeout}
+                self._assert_refused(routing._route_wait(args), mock_call_unity)
+
+        with patch("nexus_bridge.routes_editor._wait_for_compilation") as wait:
+            for args in ({}, {"timeout_seconds": None}, {"timeout_seconds": 0}):
+                routing._route_wait({"condition": "compilation", **args})
+
+        without, with_null, zero = (item.kwargs["timeout"] for item in wait.call_args_list)
+        self.assertEqual(without, with_null)
+        self.assertEqual(0, zero)
 
 
 if __name__ == "__main__":
