@@ -13,6 +13,7 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_asset_manager` has the actions `read` and `update` for `ScriptableObject` assets by path. `update` sets many fields in one call, also nested ones such as `levels.Array.data[1].stones`.
 - `unity_hierarchy_manager` has the action `batch`: up to 50 calls of `hierarchy_manager`, `component_manager`, `invoke_method` and `search_manager` (`path`, `regex`) in one request. All operations are checked before the first one runs. `on_error` is `stop` (default) or `continue`. What was applied before a failure stays.
 - Raw `batch_execute` takes `on_error` (`stop`, `continue`). With it no request starts after 30 seconds, and the answer says which ones were not run.
+- `scripts/unity-test.sh` stops the Unity it started above 8 GB of memory (`NEXUS_TEST_MEMORY_GB`) or after 30 minutes (`NEXUS_TEST_TIMEOUT_MIN`) per version, says which limit was reached and fails. It prints the time and the peak memory of every run.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
