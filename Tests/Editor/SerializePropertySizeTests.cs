@@ -110,21 +110,29 @@ namespace UnityMCP.Editor.Tests
             }
         }
 
-        // A budget of 0 cuts every repeated object, so these answers cannot change, whatever their size.
+        // A budget of 0 cuts every copy, so these answers cannot change, whatever their size.
         [TestCase("large array")]
         [TestCase("5000 objects")]
-        [TestCase("5000 objects with a hidden link")]
         [TestCase("all to all, visible")]
         public void AnswerWithoutRepeatedCopies_IsNeverLimited(string shape)
         {
             if (shape == "large array") holder.numbers = Enumerable.Range(0, 100000).ToArray();
             if (shape == "5000 objects") holder.list.AddRange(Enumerable.Range(0, 5000).Select(i => new Ring { w = i }));
-            if (shape == "5000 objects with a hidden link")
-                holder.list.AddRange(Enumerable.Range(0, 5000).Select(i => new Chain { w = i, h = new Ring { w = -i } }));
             if (shape == "all to all, visible") holder.root = Shape("visible", 50);
 
             foreach (string field in new[] { "numbers", "list", "root" })
                 Assert.AreEqual(Text(Read(long.MaxValue, field)), Text(Read(0, field)), field);
+        }
+
+        // Nothing repeats here, but Unity lists each hidden link once more: a copy of about 135 characters per object.
+        [TestCase(3000, false)]
+        [TestCase(5000, true)]
+        public void ObjectsWithAHiddenLink_ChangeOnlyAboveTheLimit(int count, bool isCut)
+        {
+            holder.list.AddRange(Enumerable.Range(0, count).Select(i => new Chain { w = i, h = new Ring { w = -i } }));
+            string limited = Text(Read(500000, "list"));
+            Assert.AreEqual(isCut, limited.Contains(CutForSize));
+            Assert.AreEqual(!isCut, limited == Text(Read(long.MaxValue, "list")));
         }
 
         [TestCase("ring")]
@@ -191,6 +199,9 @@ namespace UnityMCP.Editor.Tests
                 return 1;
             }
             Assert.AreEqual(whole.Type, limited.Type, limited.Path);
+            // A cut list keeps its first elements and ends with one marker for all others.
+            if (limited is JArray list && list.LastOrDefault() is JObject end && end["_reason"] != null)
+                return 1 + list.Take(list.Count - 1).Select((item, i) => AssertSameExceptCuts(whole[i], item)).Sum();
             if (!(whole is JContainer a)) { Assert.IsTrue(JToken.DeepEquals(whole, limited), limited.Path); return 0; }
             var b = (JContainer)limited;
             Assert.AreEqual(a.Count, b.Count, limited.Path);
