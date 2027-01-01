@@ -48,6 +48,7 @@ namespace UnityMCP.Editor
 
             bool detailed = p["detailed"]?.Value<bool>() ?? false;
             JArray fieldsFilter = p["fields"] as JArray;
+            var budget = new AnswerBudget();
             
             SerializedObject so = new SerializedObject(comp);
             JObject result = new JObject();
@@ -60,7 +61,7 @@ namespace UnityMCP.Editor
                     var prop = FindPropertyFuzzy(so, fieldName);
                     if (prop != null)
                     {
-                        try { result[fieldName] = SerializeProperty(prop, detailed); } 
+                        try { result[fieldName] = SerializeField(prop, detailed, budget); } 
                         catch (Exception e) { NexusEditorLog.Warning(NexusLogCategory.Api, $"[MCP] Serialization error for {fieldName}: {e.Message}"); }
                     }
                 }
@@ -72,7 +73,7 @@ namespace UnityMCP.Editor
                 while (prop.Next(enterChildren))
                 {
                     enterChildren = false; // Only enter children for the root
-                    try { result[prop.name] = SerializeProperty(prop, detailed); } 
+                    try { result[prop.name] = SerializeField(prop, detailed, budget); } 
                     catch (Exception e) { NexusEditorLog.Warning(NexusLogCategory.Api, $"[MCP] Serialization error for {prop.name}: {e.Message}"); }
                 }
             }
@@ -91,13 +92,14 @@ namespace UnityMCP.Editor
 
             SerializedObject so = new SerializedObject(comp);
             JObject result = new JObject();
+            var budget = new AnswerBudget();
             foreach (var field in fields)
             {
                 string fieldName = field.ToString();
                 var prop = FindPropertyFuzzy(so, fieldName);
                 if (prop != null)
                 {
-                    try { result[fieldName] = SerializeProperty(prop, false); } 
+                    try { result[fieldName] = SerializeField(prop, false, budget); } 
                     catch (Exception e) { NexusEditorLog.Warning(NexusLogCategory.Api, $"[MCP] Serialization error for {fieldName}: {e.Message}"); }
                 }
                 else

@@ -33,6 +33,8 @@ namespace UnityMCP.Editor
             var sDefaults = new SerializedObject(defaults);
 
             JObject diffs = new JObject();
+            // Each side has its own limit, so equal objects are cut at the same places.
+            AnswerBudget budget = new AnswerBudget(), defaultBudget = new AnswerBudget();
             SerializedProperty prop = sObj.GetIterator();
             bool enterChildren = true;
             while (prop.Next(enterChildren))
@@ -47,8 +49,8 @@ namespace UnityMCP.Editor
                 {
                     diffs[prop.name] = new JObject
                     {
-                        ["current"] = SerializeProperty(prop),
-                        ["default"] = SerializeProperty(propDefault)
+                        ["current"] = SerializeField(prop, false, budget),
+                        ["default"] = SerializeField(propDefault, false, defaultBudget)
                     };
                 }
             }
@@ -115,6 +117,7 @@ namespace UnityMCP.Editor
             var sObjB = new SerializedObject(soB);
 
             JObject diffs = new JObject();
+            AnswerBudget budgetA = new AnswerBudget(), budgetB = new AnswerBudget();
             JArray identical = new JArray();
 
             SerializedProperty propA = sObjA.GetIterator();
@@ -131,8 +134,8 @@ namespace UnityMCP.Editor
                 {
                     diffs[propA.name] = new JObject
                     {
-                        ["a"] = SerializeProperty(propA),
-                        ["b"] = SerializeProperty(propB)
+                        ["a"] = SerializeField(propA, false, budgetA),
+                        ["b"] = SerializeField(propB, false, budgetB)
                     };
                 }
                 else
@@ -154,7 +157,8 @@ namespace UnityMCP.Editor
         {
             var so = GetScriptableObject(p);
             bool detailed = p["detailed"]?.Value<bool>() ?? false;
-            return ReadAssetFields(so, detailed, (prop, d) => SerializeProperty(prop, d));
+            var budget = new AnswerBudget();
+            return ReadAssetFields(so, detailed, (prop, d) => SerializeField(prop, d, budget));
         }
 
         /// <summary>All top-level fields of an asset as the answer of read_scriptable_object. <paramref name="read"/> is replaced in tests.</summary>

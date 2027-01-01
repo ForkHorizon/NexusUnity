@@ -13,6 +13,7 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_asset_manager` has the actions `read` and `update` for `ScriptableObject` assets by path. `update` sets many fields in one call, also nested ones such as `levels.Array.data[1].stones`.
 - `unity_hierarchy_manager` has the action `batch`: up to 50 calls of `hierarchy_manager`, `component_manager`, `invoke_method` and `search_manager` (`path`, `regex`) in one request. All operations are checked before the first one runs. `on_error` is `stop` (default) or `continue`. What was applied before a failure stays.
 - Raw `batch_execute` takes `on_error` (`stop`, `continue`). With it no request starts after 30 seconds, and the answer says which ones were not run.
+- `scripts/unity-test.sh` stops the Unity it started above 8 GB of memory (`NEXUS_TEST_MEMORY_GB`) or after 30 minutes (`NEXUS_TEST_TIMEOUT_MIN`) per version, says which limit was reached and fails. It prints the time and the peak memory of every run.
 
 ### Changed
 - **Breaking for scripts that compare the answer with `Success`:** the raw methods `simulate_mouse`, `simulate_touch` and `click_object_in_game` answer `Submitted` with a `note`, because they only queue an event in the Input System and do not know whether the game reacts. An unknown `action` answers `Failed`; before, it did nothing and said `Success`.
@@ -41,6 +42,8 @@ All notable public changes to Nexus Unity are documented here.
 ### Fixed
 - Reading a component or asset whose `[SerializeReference]` objects point back to themselves no longer fails after filling gigabytes of memory (`inspect`, `inspect_object`, `read_scriptable_object`, `include_all_properties`). An object that appears again below the same field is now `{"_type", "_same_as": "<path>"}` instead of a second full copy, and nesting stops after 20 objects with `"_truncated": true`.
 - `show_unresolved_missing_references` no longer runs forever on such objects (#125).
+- Reading objects with hidden `[SerializeReference]` links behind a struct no longer builds an answer of up to hundreds of megabytes that blocks the Editor. Unity lists a hidden field again at every level. If the copies in one answer hold more than 500,000 characters, or take more than 2,000,000 steps to read, further ones are cut to `{"_type", "_truncated": true, "_reason": "answer_size"}`. Everything is still written in full at its own place, and answers below both limits are the same as before.
+- Reading a hidden list of about 20 or more objects or structs (`[SerializeReference]` or not) behind a struct no longer blocks the Editor or fills its memory. Each element lists all elements behind it, so every further element doubled the work. The answer is the same as before, up to the two limits above.
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
 - Taking a picture of the Game view or the Scene view in a project with the colour space Gamma no longer writes the warning "Requested RenderTexture with sRGB format" to the Console each time. The pictures are the same as before.
 - If a Unity version hides the Game view texture, `nexus.capture_game_view` says so (`capture_failed`, not retryable) instead of asking for an open Game view.
