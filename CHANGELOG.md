@@ -39,6 +39,8 @@ All notable public changes to Nexus Unity are documented here.
 - The macOS code that raised Unity and gave the focus back: `AppNapBypass.ScheduleActivation`, `ReturnToPreviousApp` and `CacheApplicationPath` (#115, #132). The App Nap bypass itself is unchanged.
 
 ### Fixed
+- Reading a component or asset whose `[SerializeReference]` objects point back to themselves no longer fails after filling gigabytes of memory (`inspect`, `inspect_object`, `read_scriptable_object`, `include_all_properties`). An object that appears again below the same field is now `{"_type", "_same_as": "<path>"}` instead of a second full copy, and nesting stops after 20 objects with `"_truncated": true`.
+- `show_unresolved_missing_references` no longer runs forever on such objects (#125).
 - The MCP bridge exits with code 0 when the client closes its pipes. Before, it exited with code 120 and printed a `BrokenPipeError` (#238).
 - Taking a picture of the Game view or the Scene view in a project with the colour space Gamma no longer writes the warning "Requested RenderTexture with sRGB format" to the Console each time. The pictures are the same as before.
 - If a Unity version hides the Game view texture, `nexus.capture_game_view` says so (`capture_failed`, not retryable) instead of asking for an open Game view.

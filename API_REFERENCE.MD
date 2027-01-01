@@ -257,6 +257,8 @@ Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_proper
 
 `read_fields` reads only the named fields of one component: `fields: ["m_Text", "m_Color"]` returns `{status, values: {name: value}}`. Only serialized fields can be read. A short name (`text` for `m_Text`) and a serialized path (`m_LocalPosition.x`) work. `null` means an empty reference or a name that does not exist; `get_schema` lists the names. For a type that cannot be shown, such as `AnimationCurve` or `Gradient`, the value is the name of the type. `unreadable_fields` appears only if Unity could not return a value.
 
+`[SerializeReference]` objects are written out once per top-level field. Another place that points at the same object is `{"_type", "_same_as": "<property path of the first place>"}`, so circles end. After 20 objects inside each other the answer has `"_truncated": true`; to read on, pass the property path in `fields` of raw `inspect_component` or `component_values`. This holds for every method that returns serialized fields.
+
 ### `unity_search_manager`
 Strategies: `regex`, `path`, `semantic`, `references`, `impact`.
 

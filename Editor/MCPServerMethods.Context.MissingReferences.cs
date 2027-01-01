@@ -48,7 +48,7 @@ namespace UnityMCP.Editor
             return issues;
         }
 
-        private static void AddComponentReferenceIssues(JArray issues, Component component)
+        internal static void AddComponentReferenceIssues(JArray issues, Object component)
         {
             if (component == null)
             {
@@ -60,15 +60,18 @@ namespace UnityMCP.Editor
             {
                 var property = serializedObject.GetIterator();
                 var enterChildren = true;
+                // Managed references can form a circle, so each object is entered once.
+                var visited = new HashSet<long>();
                 while (property.Next(enterChildren))
                 {
-                    enterChildren = true;
                     AddPropertyReferenceIssue(issues, component, property);
+                    enterChildren = property.propertyType != SerializedPropertyType.ManagedReference
+                        || visited.Add(property.managedReferenceId);
                 }
             }
         }
 
-        private static void AddPropertyReferenceIssue(JArray issues, Component component, SerializedProperty property)
+        private static void AddPropertyReferenceIssue(JArray issues, Object component, SerializedProperty property)
         {
             if (property.propertyType != SerializedPropertyType.ObjectReference ||
                 GetObjectReferenceId(property) == default || property.objectReferenceValue != null)
