@@ -1,7 +1,11 @@
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace UnityMCP.Editor
@@ -11,25 +15,52 @@ namespace UnityMCP.Editor
         private const int MaxManagedReferenceDepth = 20;
 
         /// <summary>
-        /// About how many characters one answer may spend on managed objects that it repeats. Unity lists a hidden
-        /// field a second time below the object in front of it, so an object can be written again at every level, and
-        /// each level doubles the answer. What is written at its own place, and the first such copy of an object, is
-        /// not counted and never cut, so an answer without repeats is not affected, whatever its size.
-        /// The value keeps an answer that used to reach hundreds of megabytes near one megabyte.
+        /// How many characters of JSON the copies in one answer may take. Unity lists a hidden field a second time below
+        /// the struct or object in front of it, and that copy has copies of its own: each level can double the answer.
+        /// Everything that is written in a copy counts, also if it is dropped later, so this limits the work too. An
+        /// answer that writes no more than this is never changed. What stands at its own place is not counted and never
+        /// cut. The value keeps an answer that used to reach hundreds of megabytes near half a megabyte more than its
+        /// own content.
         /// </summary>
-        private const int MaxRepeatedCharacters = 500000;
+        private const int MaxCopiedCharacters = 500000;
 
-        /// <summary>What one answer has spent on repeated objects. All fields and components of an answer share it.</summary>
+        /// <summary>A single value in a copy is only cut if it is longer than this. What replaces it is not much shorter.</summary>
+        private const int MaxShortValue = 200;
+
+        /// <summary>What was written in the copies of one answer. It only goes up. All fields and components of an answer share it.</summary>
         internal sealed class AnswerBudget
         {
             private readonly long limit;
-            private long spent;
 
-            internal AnswerBudget(long limit = MaxRepeatedCharacters) => this.limit = limit;
+            internal AnswerBudget(long limit = MaxCopiedCharacters)
+            {
+                this.limit = limit;
+                IsUsedUp = limit < 0;
+            }
 
-            internal bool IsUsedUp => spent >= limit;
+            internal long Spent { get; private set; }
 
-            internal void Spend(int characters) => spent += characters;
+            /// <summary>How many properties were written, copies and own places. Only tests read it, and they set a maximum.</summary>
+            internal long Properties { get; private set; }
+
+            internal long MaxProperties { private get; set; } = long.MaxValue;
+
+            internal bool IsUsedUp { get; private set; }
+
+            internal bool HasRoomFor(long characters) => Spent + characters <= limit;
+
+            internal void Spend(long characters)
+            {
+                Spent += characters;
+                if (Spent > limit) UseUp();
+            }
+
+            internal void UseUp() => IsUsedUp = true;
+
+            internal void CountProperty()
+            {
+                if (++Properties > MaxProperties) throw new System.InvalidOperationException("More properties written than a test allows.");
+            }
         }
 
         /// <summary>What is known while one top-level property is written.</summary>
@@ -41,10 +72,10 @@ namespace UnityMCP.Editor
             internal readonly List<string> Open;
 
             private readonly ManagedReferenceWalk top;
+            private readonly string copyPath;
             private readonly List<(JObject Target, string Name, JToken Value)> replacements = new List<(JObject, string, JToken)>();
             private readonly AnswerBudget budget;
-            private readonly HashSet<long> copied = new HashSet<long>();
-            private int openRepeats;
+            private readonly bool isDroppedAfterCut;
             private bool cut;
 
             internal ManagedReferenceWalk(AnswerBudget budget)
@@ -56,47 +87,61 @@ namespace UnityMCP.Editor
             }
 
             /// <summary>A walk of its own for a field that Unity lists at a wrong place. Its depth is that of its real place.</summary>
-            internal ManagedReferenceWalk(ManagedReferenceWalk outer, string path)
+            internal ManagedReferenceWalk(ManagedReferenceWalk outer, string path, bool replacesOwnField)
             {
-                Shown = new Dictionary<long, string>(outer.Shown);
+                budget = outer.budget;
+                // After the limit no object is written in a copy, so nothing is added to Shown.
+                Shown = budget.IsUsedUp ? outer.Shown : new Dictionary<long, string>(outer.Shown);
                 Open = outer.Open.Where(open => path.StartsWith(open + ".", System.StringComparison.Ordinal)).ToList();
                 top = outer.top;
+                copyPath = path;
+                isDroppedAfterCut = outer.isDroppedAfterCut || replacesOwnField;
             }
 
             /// <summary>True as soon as one object of the whole answer was written as _same_as or _truncated.</summary>
             internal bool HasCut => top.cut;
 
+            /// <summary>True if this walk writes a copy that must end: the limit is reached, or the copy will be dropped.</summary>
+            internal bool MustStop => this != top && (budget.IsUsedUp || (isDroppedAfterCut && HasCut));
+
+            internal bool IsStartOfCopy(SerializedProperty prop) => prop.propertyPath == copyPath;
+
             internal void MarkCut() => top.cut = true;
 
-            /// <summary>True if this walk is a copy at a wrong place, and an earlier copy already wrote the object in full.</summary>
-            internal bool IsRepeat(long id) => this != top && top.copied.Contains(id);
+            internal void CountProperty() => budget.CountProperty();
 
-            internal bool BudgetIsUsedUp => top.budget.IsUsedUp;
-
-            internal void Enter(long id, string path, bool repeat)
+            /// <summary>Counts JSON that was written, if this walk writes a copy.</summary>
+            internal void Count(long characters)
             {
-                Shown[id] = path;
-                Open.Add(path);
-                if (this != top) top.copied.Add(id);
-                if (repeat) top.openRepeats++;
+                if (this != top) budget.Spend(characters);
             }
 
-            internal void Leave(bool repeat)
+            internal JToken CountValue(SerializedProperty prop, JToken value)
             {
-                Open.RemoveAt(Open.Count - 1);
-                if (repeat) top.openRepeats--;
+                if (this == top) return value;
+                int length = Length(value);
+                if (length > MaxShortValue && !budget.HasRoomFor(length))
+                {
+                    // It ends all copies: reading such a value again in each of them could take minutes.
+                    budget.UseUp();
+                    return CutForSize(prop.type);
+                }
+                budget.Spend(length);
+                return value;
             }
 
-            /// <summary>Counts what was just written, if it is inside a repeated object.</summary>
-            internal void Count(SerializedProperty prop, JToken value, bool detailed)
+            internal JObject CutForSize(string type)
             {
-                if (top.openRepeats == 0) return;
-                const int shortValue = 16, wrapper = 80;
-                int length = prop.name.Length + ((value as JValue)?.Value is string text ? text.Length : shortValue);
-                if (value is JObject marker) length += ((string)(marker["_type"] as JValue))?.Length ?? 0;
-                if (value is JObject place) length += ((string)(place["_same_as"] as JValue))?.Length ?? 0;
-                if (detailed) length += wrapper + prop.type.Length + prop.displayName.Length + prop.tooltip.Length;
-                top.budget.Spend(length);
+                MarkCut();
+                var marker = new JObject { ["_type"] = type, ["_truncated"] = true, ["_reason"] = "answer_size" };
+                Count(Length(marker));
+                return marker;
+            }
+
+            internal void Place(JObject target, string name, JToken value)
+            {
+                Count(name.Length + (target.Count > 0 ? 4 : 3));
+                target[name] = value;
             }
 
             internal void ReplaceIfNothingIsCut(JObject target, string name, JToken value) => top.replacements.Add((target, name, value));
@@ -106,6 +151,29 @@ namespace UnityMCP.Editor
                 if (cut) return;
                 foreach (var (target, name, value) in replacements) target[name] = value;
             }
+        }
+
+        /// <summary>Counts characters instead of keeping them.</summary>
+        private sealed class LengthWriter : TextWriter
+        {
+            internal int Length;
+
+            internal LengthWriter() : base(CultureInfo.InvariantCulture) { }
+
+            public override Encoding Encoding => Encoding.Unicode;
+
+            public override void Write(char value) => Length++;
+
+            public override void Write(char[] buffer, int index, int count) => Length += count;
+
+            public override void Write(string value) => Length += value?.Length ?? 0;
+        }
+
+        private static int Length(JToken value)
+        {
+            var writer = new LengthWriter();
+            value.WriteTo(new JsonTextWriter(writer));
+            return writer.Length;
         }
 
         /// <summary>Writes one top-level property. Every property of the same answer gets the same <paramref name="budget"/>.</summary>
@@ -124,7 +192,9 @@ namespace UnityMCP.Editor
                 return SerializeField(prop, detailed, new AnswerBudget());
             }
 
+            walk.CountProperty();
             JToken value = JValue.CreateNull();
+            bool countsItself = false;
             switch (prop.propertyType)
             {
                 case SerializedPropertyType.Integer: value = prop.intValue; break;
@@ -145,88 +215,115 @@ namespace UnityMCP.Editor
                     break;
                 case SerializedPropertyType.ManagedReference:
                     value = SerializeManagedReference(prop, detailed, walk);
+                    countsItself = true;
                     break;
-                default: value = SerializeComplexProperty(prop, detailed, walk); break;
+                default:
+                    value = SerializeComplexProperty(prop, detailed, walk);
+                    countsItself = true;
+                    break;
             }
 
-            walk.Count(prop, value, detailed);
+            if (!countsItself) value = walk.CountValue(prop, value);
             if (detailed)
             {
-                return new JObject
+                var details = new JObject
                 {
-                    ["value"] = value,
+                    ["value"] = null,
                     ["type"] = prop.type,
                     ["propertyType"] = prop.propertyType.ToString(),
                     ["displayName"] = prop.displayName,
                     ["tooltip"] = prop.tooltip
                 };
+                walk.Count(Length(details) - Length(details["value"]));
+                details["value"] = value;
+                return details;
             }
             return value;
         }
 
         private static JToken SerializeManagedReference(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk)
         {
-            if (prop.managedReferenceValue == null) return JValue.CreateNull();
+            if (prop.managedReferenceValue == null) return walk.CountValue(prop, JValue.CreateNull());
 
             JObject result = new JObject();
             result["_type"] = prop.managedReferenceFullTypename;
             long id = prop.managedReferenceId;
-            if (walk.Shown.TryGetValue(id, out string firstPath))
+            bool isShown = walk.Shown.TryGetValue(id, out string firstPath);
+            if (isShown || walk.Open.Count >= MaxManagedReferenceDepth)
             {
-                result["_same_as"] = firstPath;
+                if (isShown) result["_same_as"] = firstPath;
+                else result["_truncated"] = true;
                 walk.MarkCut();
+                walk.Count(Length(result));
                 return result;
             }
-            if (walk.Open.Count >= MaxManagedReferenceDepth)
-            {
-                result["_truncated"] = true;
-                walk.MarkCut();
-                return result;
-            }
+            if (walk.MustStop) return walk.CutForSize(prop.managedReferenceFullTypename);
 
-            bool repeat = walk.IsRepeat(id);
-            if (repeat && walk.BudgetIsUsedUp)
-            {
-                result["_truncated"] = true;
-                result["_reason"] = "answer_size";
-                walk.MarkCut();
-                return result;
-            }
-
-            walk.Enter(id, prop.propertyPath, repeat);
+            walk.Count(Length(result));
+            walk.Shown[id] = prop.propertyPath;
+            walk.Open.Add(prop.propertyPath);
             AddChildren(result, prop, detailed, walk);
-            walk.Leave(repeat);
+            walk.Open.RemoveAt(walk.Open.Count - 1);
             return result;
         }
 
         private static void AddChildren(JObject target, SerializedProperty prop, bool detailed, ManagedReferenceWalk walk)
         {
             SerializedProperty child = prop.Copy();
-            SerializedProperty end = prop.GetEndProperty();
             var own = new HashSet<string>();
-            bool enter = true;
-            while (child.Next(enter))
+            bool more = child.Next(true);
+            // The path is asked too: in a circle a child inside prop can equal the end.
+            while (more && (child.depth > prop.depth || child.propertyPath.StartsWith(prop.propertyPath + ".", System.StringComparison.Ordinal)))
             {
-                enter = false;
-                // EqualContents compares the data, not the path: in a circle a child inside prop can equal the end.
-                bool inside = child.depth > prop.depth
-                    || child.propertyPath.StartsWith(prop.propertyPath + ".", System.StringComparison.Ordinal);
-                if (inside)
-                {
-                    own.Add(child.name);
-                    target[child.name] = SerializeProperty(child, detailed, walk);
-                    continue;
-                }
-                if (SerializedProperty.EqualContents(child, end)) break;
-
-                // The end skips hidden fields, so a hidden field behind prop is listed here too. Its own place comes
-                // later, so what this copy shows must not count as written out. If it has the name of a field of prop,
-                // it used to replace that field. That answer stays as it was only where nothing is cut.
-                if (own.Contains(child.name) && walk.HasCut) continue;
-                JToken copy = SerializeProperty(child, detailed, new ManagedReferenceWalk(walk, child.propertyPath));
-                if (own.Contains(child.name)) walk.ReplaceIfNothingIsCut(target, child.name, copy);
-                else target[child.name] = copy;
+                own.Add(child.name);
+                walk.Place(target, child.name, SerializeProperty(child, detailed, walk));
+                more = child.Next(false);
             }
+            if (!more) return;
+
+            // The end skips hidden fields, so a hidden field behind prop is listed here too. Its own place comes
+            // later, so what this copy shows must not count as written out. If it has the name of a field of prop,
+            // it used to replace that field. That answer stays as it was only where nothing is cut.
+            foreach (SerializedProperty misplaced in LastOfEachName(child, prop.GetEndProperty()))
+            {
+                bool isOwnName = own.Contains(misplaced.name);
+                if (isOwnName && walk.HasCut) continue;
+                var copyWalk = new ManagedReferenceWalk(walk, misplaced.propertyPath, isOwnName);
+                JToken copy = SerializeProperty(misplaced, detailed, copyWalk);
+                if (isOwnName) walk.ReplaceIfNothingIsCut(target, misplaced.name, copy);
+                else copyWalk.Place(target, misplaced.name, copy);
+            }
+        }
+
+        /// <summary>
+        /// The properties from <paramref name="first"/> up to <paramref name="end"/>. Of several with one name only the
+        /// last stays in the answer. The elements of a hidden list all have the same name, and each lists all elements
+        /// behind it: writing them all would double the work with every element.
+        /// </summary>
+        private static SerializedProperty[] LastOfEachName(SerializedProperty first, SerializedProperty end)
+        {
+            var names = new List<string>();
+            var last = new Dictionary<string, int>();
+            int count = 0;
+            SerializedProperty scan = first.Copy();
+            do
+            {
+                if (SerializedProperty.EqualContents(scan, end)) break;
+                string name = scan.name;
+                if (!last.ContainsKey(name)) names.Add(name);
+                last[name] = count++;
+            }
+            while (scan.Next(false));
+
+            var result = new SerializedProperty[names.Count];
+            scan = first.Copy();
+            for (int i = 0; i < count; i++)
+            {
+                string name = scan.name;
+                if (last[name] == i) result[names.IndexOf(name)] = scan.Copy();
+                scan.Next(false);
+            }
+            return result;
         }
 
         private static JToken SerializeComplexProperty(SerializedProperty prop, bool detailed, ManagedReferenceWalk walk)
@@ -234,8 +331,16 @@ namespace UnityMCP.Editor
             if (prop.isArray && prop.propertyType != SerializedPropertyType.String)
             {
                 JArray arr = new JArray();
+                walk.Count(2);
                 for (int i = 0; i < prop.arraySize; i++)
                 {
+                    if (i > 0) walk.Count(1);
+                    if (walk.MustStop)
+                    {
+                        // One marker for the rest: one per element could be as long as the list itself.
+                        arr.Add(walk.CutForSize(prop.arrayElementType));
+                        break;
+                    }
                     arr.Add(SerializeProperty(prop.GetArrayElementAtIndex(i), detailed, walk));
                 }
                 return arr;
@@ -243,12 +348,14 @@ namespace UnityMCP.Editor
 
             if (prop.propertyType == SerializedPropertyType.Generic)
             {
+                if (walk.MustStop && walk.IsStartOfCopy(prop)) return walk.CutForSize(prop.type);
                 JObject dict = new JObject();
+                walk.Count(2);
                 AddChildren(dict, prop, detailed, walk);
                 return dict;
             }
 
-            return prop.propertyType.ToString();
+            return walk.CountValue(prop, prop.propertyType.ToString());
         }
     }
 }

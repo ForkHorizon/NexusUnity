@@ -33,7 +33,8 @@ namespace UnityMCP.Editor
             var sDefaults = new SerializedObject(defaults);
 
             JObject diffs = new JObject();
-            var budget = new AnswerBudget();
+            // Each side has its own limit, so equal objects are cut at the same places.
+            AnswerBudget budget = new AnswerBudget(), defaultBudget = new AnswerBudget();
             SerializedProperty prop = sObj.GetIterator();
             bool enterChildren = true;
             while (prop.Next(enterChildren))
@@ -49,7 +50,7 @@ namespace UnityMCP.Editor
                     diffs[prop.name] = new JObject
                     {
                         ["current"] = SerializeField(prop, false, budget),
-                        ["default"] = SerializeField(propDefault, false, budget)
+                        ["default"] = SerializeField(propDefault, false, defaultBudget)
                     };
                 }
             }
@@ -116,7 +117,7 @@ namespace UnityMCP.Editor
             var sObjB = new SerializedObject(soB);
 
             JObject diffs = new JObject();
-            var budget = new AnswerBudget();
+            AnswerBudget budgetA = new AnswerBudget(), budgetB = new AnswerBudget();
             JArray identical = new JArray();
 
             SerializedProperty propA = sObjA.GetIterator();
@@ -133,8 +134,8 @@ namespace UnityMCP.Editor
                 {
                     diffs[propA.name] = new JObject
                     {
-                        ["a"] = SerializeField(propA, false, budget),
-                        ["b"] = SerializeField(propB, false, budget)
+                        ["a"] = SerializeField(propA, false, budgetA),
+                        ["b"] = SerializeField(propB, false, budgetB)
                     };
                 }
                 else
