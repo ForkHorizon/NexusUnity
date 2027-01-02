@@ -359,6 +359,48 @@ def _read_asset(args: JsonObject) -> JsonRpcResponse:
     return {**response, "result": {**fields, "fields_with_reserved_names": moved}}
 
 
+_ONE_OVERRIDE_KEYS = ("component_name", "property_path", "property_name")
+
+
+def _unknown_argument(args: JsonObject, *known: str) -> JsonRpcResponse | None:
+    """An error when ``args`` has a key that the action would ignore; ``property_name`` is accepted, not advertised."""
+    unknown = [key for key, value in args.items() if value is not None and key not in ("action", *known)]
+    if not unknown:
+        return None
+    names = ", ".join(f"'{key}'" for key in unknown)
+    takes = ", ".join(key for key in known if key != "property_name")
+    message = f"Action '{args.get('action')}' does not take {names}. It takes: {takes}. Nothing was changed."
+    return {"error": {"code": -32602, "message": message}}
+
+
+def _apply_overrides(args: JsonObject) -> JsonRpcResponse:
+    """Apply always writes everything, so an argument that seems to name one override is refused."""
+    refused = _unknown_argument(args, "instance_id")
+    return refused if refused is not None else _instance_call("apply_prefab_overrides")(args)
+
+
+def _revert_overrides(args: JsonObject) -> JsonRpcResponse:
+    """Revert one override, or the whole instance; an older package only knows the second, so it is asked first."""
+    refused = _unknown_argument(args, "instance_id", *_ONE_OVERRIDE_KEYS)
+    if refused is not None:
+        return refused
+    target: JsonObject = {"instance_id": args.get("instance_id")}
+    # A null stays in the call: without the key the package would revert everything.
+    one = {key: args[key] for key in _ONE_OVERRIDE_KEYS if key in args}
+    if one:
+        state = _transport.call_unity("get_prefab_overrides", target)
+        if _error_object(state) is not None:
+            return state
+        if "default_overrides" not in _result_object(state):
+            message = (
+                "This Unity package cannot revert a single override; it would revert the whole prefab instance. "
+                "Update the package, or call revert_overrides without property_path to revert everything. "
+                "Nothing was changed."
+            )
+            return {"error": {"code": -32000, "message": message}}
+    return _transport.call_unity("revert_prefab_overrides", {**target, **one})
+
+
 _ASSET_ACTIONS: dict[str, ActionHandler] = {
     "search": lambda args: _transport.call_unity("list_assets", {"filter": args.get("filter")}),
     "explore": _path_call("explore_asset"),
@@ -382,8 +424,9 @@ _ASSET_ACTIONS: dict[str, ActionHandler] = {
     "refresh": lambda _args: _transport.call_unity("refresh_asset_database"),
     "instantiate_prefab": _path_call("instantiate_prefab"),
     "create_prefab": _instance_call("create_prefab", "path"),
-    "apply_overrides": _instance_call("apply_prefab_overrides"),
-    "revert_overrides": _instance_call("revert_prefab_overrides"),
+    "apply_overrides": _apply_overrides,
+    "list_overrides": _instance_call("get_prefab_overrides"),
+    "revert_overrides": _revert_overrides,
 }
 
 
