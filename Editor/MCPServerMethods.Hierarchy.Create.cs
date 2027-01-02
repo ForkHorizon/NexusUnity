@@ -27,7 +27,11 @@ namespace UnityMCP.Editor
             string name = node["name"]?.ToString() ?? "New GameObject";
             GameObject go = new GameObject(name);
             Undo.RegisterCreatedObjectUndo(go, "Create Hierarchy");
-            if (parent != null) go.transform.SetParent(parent, false);
+            if (parent != null)
+            {
+                go.transform.SetParent(parent, false);
+                go.layer = parent.gameObject.layer;
+            }
 
             AddComponentsToHierarchyObject(go, node["components"] as JArray);
             ApplyPropertiesToHierarchyObject(go, node["properties"] as JObject, errors);

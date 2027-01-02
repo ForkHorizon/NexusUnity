@@ -473,6 +473,20 @@ def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, 
     return {"status": "Timeout"}
 
 
+# One tool call must end before the MCP client gives up (about 60 s).
+_WAIT_SECONDS_MAX = 45
+
+
+def _wait_for_seconds(seconds: Any) -> JsonRpcResponse:
+    """Pause in the bridge; Unity is never called."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= _WAIT_SECONDS_MAX:
+        message = f"seconds must be a number from 0 to {_WAIT_SECONDS_MAX}. Call wait again for a longer pause."
+        return {"error": {"code": -32602, "message": message}}
+    start_time = time.time()
+    time.sleep(seconds)
+    return {"result": {"status": "Ready", "time_waited_seconds": round(time.time() - start_time, 2)}}
+
+
 def _route_wait(args: JsonObject) -> JsonRpcResponse:
     number_error = _number_error(args, "timeout_seconds")
     if number_error is not None:
@@ -487,4 +501,6 @@ def _route_wait(args: JsonObject) -> JsonRpcResponse:
         target_state = args.get("state", True)
         answer = _wait_for_condition_loop(condition, timeout, start_time, target_state)
         return {"result": {**answer, "time_waited_seconds": round(time.time() - start_time, 2)}}
-    return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle"])
+    if condition == "seconds":
+        return _wait_for_seconds(args.get("seconds"))
+    return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle", "seconds"])

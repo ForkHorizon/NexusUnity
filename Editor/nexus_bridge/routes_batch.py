@@ -16,6 +16,7 @@ from .routes_base import (
 )
 from .routes_managers import (
     _HIERARCHY_ALIASES,
+    _ignored_names_text,
     _route_component_manager,
     _route_hierarchy_manager,
     _route_search_manager,
@@ -188,6 +189,42 @@ def _batch_error(response: JsonRpcResponse) -> JsonRpcResponse:
     return {**response, "error": {**error, "message": message}}
 
 
+def _fail_ignored_names(requests: list[JsonObject], result: JsonObject) -> JsonObject:
+    """The answer with each duplicate failed whose ``names`` an older package ignored; the package did not stop there."""
+    entries = list(result["results"])
+    ran = len(entries) - result["skipped"]
+    ignored: list[int] = []
+    for index in range(ran):
+        request, entry = requests[index], entries[index]
+        if request["method"] != "duplicate_object" or not isinstance(entry, dict):
+            continue
+        text = _ignored_names_text(request["params"], entry)
+        if text is not None:
+            entries[index] = {**entry, "message": text}
+            ignored.append(index)
+    if not ignored:
+        return result
+    failed = sorted({*result["failed_indexes"], *ignored})
+    message = (
+        f"This Unity package ignored 'names' in operation {', '.join(map(str, ignored))}: one copy without the new "
+        "names exists for each, see results. Do not send these again; update the package."
+    )
+    if ignored[0] < ran - 1:
+        message += " Later operations ran all the same."
+    return {
+        "code": "partial",
+        "outcome": "partial",
+        "retryable": False,
+        **result,
+        "status": "Partial",
+        "applied": ran - len(failed),
+        "failed": len(failed),
+        "failed_indexes": failed,
+        "message": f"{result['message']} {message}" if result.get("message") else message,
+        "results": entries,
+    }
+
+
 def _batch_answer(operations: list[JsonObject], requests: list[JsonObject], response: Any) -> JsonRpcResponse:
     """The server's answer with one row per operation that ran instead of the raw entries."""
     if _error_object(response) is not None:
@@ -205,6 +242,8 @@ def _batch_answer(operations: list[JsonObject], requests: list[JsonObject], resp
         return _unknown_outcome(
             "Unexpected answer from batch_execute. The outcome is UNKNOWN: read the objects back before you send this again."
         )
+    result = _fail_ignored_names(requests, result)
+    entries, failed = result["results"], result["failed_indexes"]
     rows = [
         _row(index, operations[index], requests[index]["method"], entries[index], index not in failed)
         for index in range(len(entries) - skipped)
