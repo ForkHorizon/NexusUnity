@@ -326,6 +326,11 @@ _STALE_PICTURE = (
     'would show an old state. Call unity_editor_controller(action="play", state=true), then '
     'unity_wait(condition="play_mode", state=true); both work in the background. Then look again.'
 )
+_PAUSED_PICTURE = (
+    "No picture: the Editor is paused and the game has no single main camera that Nexus can draw once more, so "
+    "changes made since the pause would be missing. "
+    'Call unity_editor_controller(action="pause", state=false), look, then pause again.'
+)
 
 
 def _is_whole_view(instance_id: Any) -> bool:
@@ -374,7 +379,7 @@ def _look_answer(data: JsonObject, as_file: bool) -> JsonRpcResponse:
     image = data.get("file_path" if as_file else "base64")
     if not image:
         return _look_error(_NO_IMAGE, "capture_failed", True)
-    facts = {key: data[key] for key in ("width", "height", "source", "is_playing") if key in data}
+    facts = {key: data[key] for key in ("width", "height", "source", "is_playing", "is_paused") if key in data}
     if as_file:
         return {"result": {"file_path": image, **facts}}
     mime_type = "image/png" if data.get("encoding") == "png" else "image/jpeg"
@@ -403,7 +408,8 @@ def _route_look(args: JsonObject) -> JsonRpcResponse:
     data = envelope.get("data")
     data = data if isinstance(data, dict) else {}
     if data.get("may_be_stale"):
-        return _look_error(_STALE_PICTURE, "capture_failed", False)
+        stale = _PAUSED_PICTURE if data.get("is_paused") else _STALE_PICTURE
+        return _look_error(stale, "capture_failed", False)
     return _look_answer(data, params["delivery"] == "file")
 
 
