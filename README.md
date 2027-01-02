@@ -166,7 +166,7 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 - `unity_write_and_compile`: write files, wait for Unity reload, and return compiler errors.
 - `unity_scene_manager`: create, open, save, and list scenes, including raw-action aliases like `list_scenes`.
 - `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects. Its action `batch` runs up to 50 edits in one call.
-- `unity_component_manager`: add, inspect, read single fields, update, and remove components.
+- `unity_component_manager`: add, inspect, read single fields of one object or a whole subtree, update, and remove components.
 - `unity_asset_manager`: search, import, refresh, read and update data assets, and manage prefab assets.
 - `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.

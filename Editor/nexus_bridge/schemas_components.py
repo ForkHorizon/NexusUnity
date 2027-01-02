@@ -40,12 +40,17 @@ COMPONENT_MANAGER_TOOL: JsonObject = {
                 "required": ["action", "instance_id", "component_name"],
             },
             {
-                "description": 'Read only the named serialized fields, e.g. ["m_Text"]; an unknown field is null',
+                "description": (
+                    'Read only the named fields, e.g. ["text","rectTransform.sizeDelta"]; private and computed '
+                    "members work. include_children: one row per component of this type in the whole subtree"
+                ),
                 "properties": {
                     "action": {"const": "read_fields"},
                     "instance_id": {"type": "integer"},
                     "component_name": {"type": "string"},
                     "fields": {"type": "array", "items": {"type": "string"}},
+                    "include_children": {"type": "boolean"},
+                    "max_results": {"type": "integer"},
                 },
                 "required": ["action", "instance_id", "component_name", "fields"],
             },
