@@ -125,7 +125,7 @@ MCP bridge:
 - `unity_editor_controller` also exposes `get_tool_usage_stats` and `reset_tool_usage_stats` so diagnostics are not split between raw and manager workflows.
 - `unity_editor_controller` `look` returns the Game view as an MCP image. In Edit Mode with another app in front the server renders the main camera once first; where that is not possible, `look` returns an error instead of an old picture. The same extra render is used in Play Mode while the Editor is paused.
 - `unity_editor_controller` `read_logs` takes `filter`: a type (`error`, `exception`, `warning`, `log`) or a text, for example `error CS`.
-- `unity_ui_automation` passes through `deep`, `max_depth`, and `max_elements` for UI hierarchy reads, `class_name`, `max_depth`, and `max_results` for queries, and window rect/snapshot actions for layout checks.
+- `unity_ui_automation` passes through `deep`, `max_depth`, and `max_elements` for UI hierarchy reads, `class_name`, `max_depth`, and `max_results` for queries, and window rect/snapshot actions for layout checks. A window snapshot has an image only with `include_image: true` and only while Unity is the active application; a snapshot of the window `Game` returns the picture of `look`.
 - `unity_asset_manager` `read` and `update` work on `ScriptableObject` assets by path. `update` saves only that asset. Import settings of textures, models and sounds cannot be changed yet; edit the `.meta` file and refresh.
 
 ## Current Compatibility Decisions

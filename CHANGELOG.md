@@ -10,9 +10,13 @@ All notable public changes to Nexus Unity are documented here.
 
 ### Changed
 - **Breaking for scripts that rely on layer 0:** new objects take the layer of their parent (`create_game_object`, `create_primitive`, `create_hierarchy`, and the create actions of `unity_hierarchy_manager`). They used to land on `Default`, so user interface objects below a canvas were on the wrong layer. Objects without a parent stay on `Default`.
+- **Breaking (raw callers):** `ui_capture_window_snapshot` returns an image only if `include_image` is `true`. Before, it tried to add one by default, which works only while Unity is the active application.
+- `unity_ui_automation` `capture_window_snapshot` of the window `Game` returns the picture of `unity_editor_controller` `look`, which also works while another app is in front.
 
 ### Fixed
 - Taking a picture while the Editor is paused no longer waits 8 seconds and fails with "GPU readback timed out". The picture shows changes made since the pause, and the game does not move. If the game has no single main camera, the action `look` says so instead of returning a picture that may be old, and `nexus.capture_game_view` sets `may_be_stale`. Its answer has `is_paused: true` while the Editor is paused.
+- `ui_capture_window_snapshot` and `capture_inspector_screenshot` say why a window could not be captured, for example because Unity is not the active application. Before, the reason was only in the Unity log (#98). They no longer write a warning to the Console for it.
+- macOS: asking for an image of an Editor window or of the Inspector no longer ends the whole Editor while the screen is locked or asleep, or when the top-left corner of the window is not on the main display. The answer then says that there are no pixels. This also means that a window whose top-left corner is not on the main display, for example a window on a second display, now always gets this reason instead of a picture.
 
 ## [1.8.0] - 2027-01-02
 
