@@ -122,10 +122,11 @@ HIERARCHY_MANAGER_TOOL: JsonObject = {
                 "required": ["action", "instance_id"],
             },
             {
-                "description": "Duplicate a GameObject",
+                "description": "Duplicate a GameObject; names makes one copy per name, placed right after it",
                 "properties": {
                     "action": {"const": "duplicate"},
                     "instance_id": {"type": "integer"},
+                    "names": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": ["action", "instance_id"],
             },

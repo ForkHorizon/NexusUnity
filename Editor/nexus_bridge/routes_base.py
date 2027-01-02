@@ -11,6 +11,9 @@ JsonObject = dict[str, Any]
 JsonRpcResponse = dict[str, Any]
 ActionHandler = Callable[[JsonObject], JsonRpcResponse]
 
+# Where component_values puts the reasons for fields that it could not read; no C# member can have this name.
+_FIELD_NOTES_KEY = "$notes"
+
 COMPILE_FAILED_HINT = (
     'The code does not compile; Unity runs the OLD code. unity_editor_controller(action="read_logs") shows the '
     "errors; if it shows none, the list was cleared and only Unity's Console window still has them. "

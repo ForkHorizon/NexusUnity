@@ -166,7 +166,7 @@ It needs no token: the bridge reads `Library/NexusUnityAuthToken.txt` of the pro
 - `unity_write_and_compile`: write files, wait for Unity reload, and return compiler errors.
 - `unity_scene_manager`: create, open, save, and list scenes, including raw-action aliases like `list_scenes`.
 - `unity_hierarchy_manager`: create, read, rename, transform, destroy, duplicate, activate, parent, and batch-build GameObjects. Its action `batch` runs up to 50 edits in one call.
-- `unity_component_manager`: add, inspect, read single fields, update, and remove components.
+- `unity_component_manager`: add, inspect, read single fields of one object or a whole subtree, update, and remove components.
 - `unity_asset_manager`: search, import, refresh, read and update data assets, and manage prefab assets.
 - `unity_editor_controller`: play mode, menus, undo/redo, logs, editor state, asset refresh, test-result polling, and a picture of the game (`look`).
 - `unity_ui_automation`: query and operate Unity Editor UI Toolkit windows, including window rects for resize QA.
@@ -183,6 +183,7 @@ Version 1.6.2 keeps the public API backward-compatible while tightening schemas 
 
 - Use `unity_write_and_compile` for code-edit workflows. Older references to `unity_apply_code_change` are outdated and should not be used for the public MCP bridge.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form. A value that cannot be written is listed in `errors`, and the field keeps its old value.
+- Object references take an `instance_id`, an asset path or a GUID. The sprite inside a texture and the component on a GameObject or prefab are found by the type of the field; `{path, name}` picks one of several, and `type` between objects with the same name. What a read returned can be written back; if the id belongs to no object, or to one with another file, name or type, for example after a restart of the Editor, the sent `path`, `name` and `type` count.
 - `unity_scene_manager` accepts obvious aliases such as `list_scenes`, `create_scene`, `open_scene`, and `save_scene` while preserving action-specific required parameters; invalid manager actions now report the valid action names.
 - `create_scene` accepts optional `path` and `open_if_exists` so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`, which lets agents build visible non-origin objects without fragile follow-up calls.

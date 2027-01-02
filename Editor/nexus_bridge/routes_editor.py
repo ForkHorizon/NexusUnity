@@ -25,6 +25,7 @@ from .routes_base import (
     agent_error,
     json_type_name,
 )
+from .routes_wait_member import wait_for_member
 from .schemas import MCP_TOOLS
 
 
@@ -326,6 +327,11 @@ _STALE_PICTURE = (
     'would show an old state. Call unity_editor_controller(action="play", state=true), then '
     'unity_wait(condition="play_mode", state=true); both work in the background. Then look again.'
 )
+_PAUSED_PICTURE = (
+    "No picture: the Editor is paused and the game has no single main camera that Nexus can draw once more, so "
+    "changes made since the pause would be missing. "
+    'Call unity_editor_controller(action="pause", state=false), look, then pause again.'
+)
 
 
 def _is_whole_view(instance_id: Any) -> bool:
@@ -374,7 +380,7 @@ def _look_answer(data: JsonObject, as_file: bool) -> JsonRpcResponse:
     image = data.get("file_path" if as_file else "base64")
     if not image:
         return _look_error(_NO_IMAGE, "capture_failed", True)
-    facts = {key: data[key] for key in ("width", "height", "source", "is_playing") if key in data}
+    facts = {key: data[key] for key in ("width", "height", "source", "is_playing", "is_paused") if key in data}
     if as_file:
         return {"result": {"file_path": image, **facts}}
     mime_type = "image/png" if data.get("encoding") == "png" else "image/jpeg"
@@ -403,7 +409,8 @@ def _route_look(args: JsonObject) -> JsonRpcResponse:
     data = envelope.get("data")
     data = data if isinstance(data, dict) else {}
     if data.get("may_be_stale"):
-        return _look_error(_STALE_PICTURE, "capture_failed", False)
+        stale = _PAUSED_PICTURE if data.get("is_paused") else _STALE_PICTURE
+        return _look_error(stale, "capture_failed", False)
     return _look_answer(data, params["delivery"] == "file")
 
 
@@ -467,6 +474,20 @@ def _wait_for_condition_loop(condition: str, timeout: float, start_time: float, 
     return {"status": "Timeout"}
 
 
+# One tool call must end before the MCP client gives up (about 60 s).
+_WAIT_SECONDS_MAX = 45
+
+
+def _wait_for_seconds(seconds: Any) -> JsonRpcResponse:
+    """Pause in the bridge; Unity is never called."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= _WAIT_SECONDS_MAX:
+        message = f"seconds must be a number from 0 to {_WAIT_SECONDS_MAX}. Call wait again for a longer pause."
+        return {"error": {"code": -32602, "message": message}}
+    start_time = time.time()
+    time.sleep(seconds)
+    return {"result": {"status": "Ready", "time_waited_seconds": round(time.time() - start_time, 2)}}
+
+
 def _route_wait(args: JsonObject) -> JsonRpcResponse:
     number_error = _number_error(args, "timeout_seconds")
     if number_error is not None:
@@ -481,4 +502,8 @@ def _route_wait(args: JsonObject) -> JsonRpcResponse:
         target_state = args.get("state", True)
         answer = _wait_for_condition_loop(condition, timeout, start_time, target_state)
         return {"result": {**answer, "time_waited_seconds": round(time.time() - start_time, 2)}}
-    return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle"])
+    if condition == "seconds":
+        return _wait_for_seconds(args.get("seconds"))
+    if condition == "member":
+        return wait_for_member(args, _WAIT_SECONDS_MAX)
+    return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle", "seconds", "member"])

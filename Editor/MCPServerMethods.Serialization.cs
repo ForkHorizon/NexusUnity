@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -215,67 +214,6 @@ namespace UnityMCP.Editor
             }
         }
 
-        private static void ApplyObjectReferenceValue(SerializedProperty prop, JToken value)
-        {
-            JToken id = value is JObject ? value["instance_id"] : value;
-            bool clears = id != null && (id.Type == JTokenType.Null
-                || (id.Type == JTokenType.Integer || (id.Type == JTokenType.String && value is JObject)) && id.ToString() == "0");
-            if (clears) { prop.objectReferenceValue = null; return; }
-
-            UnityEngine.Object found;
-            if (value is JObject && id != null || value.Type == JTokenType.Integer) found = FindReferenceById(prop, id);
-            else if (value.Type == JTokenType.String) found = FindReferenceByPath(prop, value);
-            else if (value is JObject && value["guid"] != null && value["file_id"] != null) found = FindReferenceByGuid(prop, value["guid"], value["file_id"]);
-            else throw CannotWrite(prop, $"needs a reference: an instance_id as a number, an asset path, {{\"instance_id\"}}, {{\"guid\", \"file_id\"}} or null, not {Shorten(value)}.");
-
-            // Unity decides whether the object fits: it stores null for one of a wrong type,
-            // and a fitting component of a GameObject that is sent to a component field.
-            prop.objectReferenceValue = found;
-            UnityEngine.Object stored = prop.objectReferenceValue;
-            bool fits = stored == found || (stored is Component part && part != null && part.gameObject == found);
-            if (!fits) throw CannotWrite(prop, WrongTypeText(prop, found));
-        }
-
-        private static UnityEngine.Object FindReferenceById(SerializedProperty prop, JToken id)
-        {
-            UnityEngine.Object found = IdToObject(ExtractIdFromToken(id));
-            if (found != null) return found;
-            throw CannotWrite(prop, $": no object has the instance_id {Shorten(id)}. Ids change when a scene is opened again; look the object up again.");
-        }
-
-        private static UnityEngine.Object FindReferenceByPath(SerializedProperty prop, JToken value)
-        {
-            string path = (string)value;
-            if (long.TryParse(path, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-                throw CannotWrite(prop, $": {Shorten(value)} is a text. Send the id as a number.");
-            UnityEngine.Object found = path.Length == 0 ? null : AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(path);
-            if (found != null) return found;
-            throw CannotWrite(prop, $": no asset at {Shorten(value)}. Send null to clear the reference.");
-        }
-
-        private static UnityEngine.Object FindReferenceByGuid(SerializedProperty prop, JToken guid, JToken fileId)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(guid.ToString());
-            if (string.IsNullOrEmpty(path)) throw CannotWrite(prop, $": no asset has the guid {Shorten(guid)}.");
-
-            bool canBeWhole = fileId.Type == JTokenType.Integer || fileId.Type == JTokenType.String;
-            if (!canBeWhole || !long.TryParse(((JValue)fileId).ToString(CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out long wanted))
-                throw CannotWrite(prop, $": file_id must be a whole number, not {Shorten(fileId)}.");
-
-            foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(path))
-                if (asset != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out _, out long id) && id == wanted) return asset;
-            throw CannotWrite(prop, $": '{path}' has no object with the file_id {Shorten(fileId)}. unity_asset_manager explore lists them.");
-        }
-
-        /// <summary>Says which type a reference needs. The name in prop.type is only for people: it can differ from the C# name.</summary>
-        private static string WrongTypeText(SerializedProperty prop, UnityEngine.Object found)
-        {
-            string need = prop.type.Replace("PPtr<", "").TrimStart('$').TrimEnd('>');
-            string text = $"needs a {need}, not the {found.GetType().Name} '{found.name}'.";
-            if (EditorUtility.IsPersistent(found)) return text + " unity_asset_manager explore lists the sub-assets of a file.";
-            return found is GameObject ? text + " Send the instance_id of its component." : text;
-        }
-
         private static void ApplyEnumValue(SerializedProperty prop, JToken value)
         {
             if (value.Type == JTokenType.Integer) { ApplyEnumNumber(prop, value); return; }
@@ -306,9 +244,8 @@ namespace UnityMCP.Editor
             return text.Length > 60 ? text.Substring(0, 57) + "..." : text;
         }
 
-        private static string ListNames(IReadOnlyCollection<string> names)
+        private static string ListNames(IReadOnlyCollection<string> names, int most = 40)
         {
-            const int most = 40;
             string text = string.Join(", ", names.Take(most));
             return names.Count > most ? $"{text} and {names.Count - most} more" : text;
         }
@@ -375,17 +312,8 @@ namespace UnityMCP.Editor
         {
             bool raw = prop.propertyType is SerializedPropertyType.Enum or SerializedPropertyType.LayerMask
                 or SerializedPropertyType.RenderingLayerMask or SerializedPropertyType.ArraySize or SerializedPropertyType.Character;
-            try
-            {
-                if (raw && value.Type == JTokenType.Integer) ApplyRawNumber(prop, ToRawNumber(prop, value));
-                else ApplyValueToProperty(prop, value);
-            }
-            catch (Exception) when (LosesReferenceOnSave(prop, value, out _, out _))
-            {
-                // Unity itself refuses a scene object in an asset, and the converter then blames the type. The check below names the reason.
-            }
-            if (LosesReferenceOnSave(prop, value, out SerializedProperty at, out string name))
-                throw CannotWrite(at, $"is saved in a file, but '{name}' is an object of a scene or was never saved. Unity would store null.");
+            if (raw && value.Type == JTokenType.Integer) ApplyRawNumber(prop, ToRawNumber(prop, value));
+            else ApplyValueToProperty(prop, value);
         }
 
         private static int ToRawNumber(SerializedProperty prop, JToken value)
@@ -400,49 +328,6 @@ namespace UnityMCP.Editor
             if (fits) prop.intValue = number;
             // Unity cuts a number that is too large for the field, for example for a character.
             if (!fits || prop.intValue != number) throw CannotWrite(prop, $"cannot hold the number {number}.");
-        }
-
-        /// <summary>True if the edited object lives in a file and <paramref name="value"/> puts in an object that is in no file; <paramref name="at"/> is the field.</summary>
-        /// <remarks>Call it after the write, also after one that failed: an array has its new size by then.</remarks>
-        private static bool LosesReferenceOnSave(SerializedProperty prop, JToken value, out SerializedProperty at, out string name)
-        {
-            at = prop;
-            name = null;
-            if (prop.propertyType == SerializedPropertyType.ObjectReference)
-            {
-                JToken id = value is JObject ? value["instance_id"] : value.Type == JTokenType.Integer ? value : null;
-                UnityEngine.Object held = IdToObject(ExtractIdFromToken(id));
-                if (held == null || !IsOutsideTheFileOf(prop.serializedObject.targetObject, held)) return false;
-                name = held.name;
-                return true;
-            }
-            if (prop.propertyType != SerializedPropertyType.Generic) return false;
-
-            if (prop.isArray && value is JArray items)
-            {
-                for (int i = 0; i < items.Count && i < prop.arraySize; i++)
-                    if (LosesReferenceOnSave(prop.GetArrayElementAtIndex(i), items[i], out at, out name)) return true;
-            }
-            else if (value is JObject fields)
-            {
-                foreach (SerializedProperty child in DirectChildren(prop))
-                    if (fields.TryGetValue(child.name, out JToken sent) && LosesReferenceOnSave(child, sent, out at, out name)) return true;
-            }
-            return false;
-        }
-
-        private static bool IsOutsideTheFileOf(UnityEngine.Object edited, UnityEngine.Object held)
-        {
-            if (EditorUtility.IsPersistent(held)) return false;
-            if (EditorUtility.IsPersistent(edited)) return true;
-            var scene = SceneOf(edited);
-            return scene.IsValid() && EditorSceneManager.IsPreviewScene(scene) && SceneOf(held) != scene;
-        }
-
-        private static UnityEngine.SceneManagement.Scene SceneOf(UnityEngine.Object obj)
-        {
-            GameObject go = obj is Component part ? part.gameObject : obj as GameObject;
-            return go != null ? go.scene : default;
         }
     }
 }

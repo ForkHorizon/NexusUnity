@@ -1,5 +1,6 @@
 // ReadPixels capture for Inspector and other Editor windows (not the Game View path).
 using System;
+using System.Runtime.InteropServices;
 using UnityEditor;
 using UnityEditorInternal;
 using UnityEngine;
@@ -12,6 +13,8 @@ namespace UnityMCP.Editor.Capture
     /// </summary>
     internal static class EditorWindowPixelCapture
     {
+        private const string NoPixels = "Unity returned no pixels for this part of the screen";
+
         /// <summary>
         /// Encodes an Editor-window RenderTexture to PNG via ReadPixels. Resolves MSAA first.
         /// </summary>
@@ -53,43 +56,125 @@ namespace UnityMCP.Editor.Capture
         }
 
         /// <summary>
-        /// Reads OS-composited window pixels. Skips when Unity is not the active application.
+        /// Says why a window of this size cannot be read from the screen right now, or null if a read can be tried.
         /// </summary>
-        internal static byte[] TryReadSurfacePixels(Vector2 screenPosition, Vector2Int size, string windowName, int attempt)
+        internal static string SurfaceReadBlocker(Vector2Int size, bool editorActive)
         {
-            if (size.x <= 0 || size.y <= 0) return null;
-            if (!InternalEditorUtility.isApplicationActive)
-            {
-                NexusEditorLog.Warning(NexusLogCategory.UiAutomation,
-                    $"[MCP_SCREENSHOT] {windowName} surface capture skipped: Unity editor is not the active application.");
-                return null;
-            }
+            if (size.x <= 0 || size.y <= 0) return "the window has no visible area";
+            return editorActive
+                ? null
+                : "Unity is not the active application, and Editor windows can only be read from the screen";
+        }
+
+        /// <summary>
+        /// Reads OS-composited window pixels as PNG. Without a picture it returns null and the reason; with one the
+        /// reason is null. It never brings Unity to the front.
+        /// </summary>
+        internal static byte[] TryReadSurfacePixels(Vector2 screenPosition, Vector2Int size, out string reason)
+        {
+            reason = SurfaceReadBlocker(size, InternalEditorUtility.isApplicationActive);
+            if (reason != null) return null;
 
             try
             {
-                Color[] pixels = InternalEditorUtility.ReadScreenPixel(screenPosition, size.x, size.y);
-                if (pixels == null || pixels.Length != size.x * size.y) return null;
-
-                var texture = new Texture2D(size.x, size.y, TextureFormat.RGB24, false);
-                try
-                {
-                    texture.SetPixels(pixels);
-                    texture.Apply();
-                    byte[] png = texture.EncodeToPNG();
-                    return png != null && png.Length >= 8 && IsPng(png) ? png : null;
-                }
-                finally
-                {
-                    UnityEngine.Object.DestroyImmediate(texture);
-                }
+                byte[] png = ScreenGivesPixels(screenPosition, size) ? ReadScreenAsPng(screenPosition, size) : null;
+                if (png == null) reason = NoPixels;
+                return png;
             }
             catch (Exception e)
             {
-                NexusEditorLog.Warning(NexusLogCategory.UiAutomation,
-                    $"[MCP_SCREENSHOT] {windowName} surface capture attempt {attempt + 1} failed: {e.Message}");
+                reason = ReadFailure(e);
                 return null;
             }
         }
+
+        /// <summary>The reason text for an exception: the first line of its message, or its type if that is empty.</summary>
+        internal static string ReadFailure(Exception e)
+        {
+            string line = (e.Message ?? string.Empty).Split('\r', '\n')[0].Trim().TrimEnd('.');
+            return "reading the screen failed: " + (line.Length > 0 ? line : e.GetType().Name);
+        }
+
+        private static byte[] ReadScreenAsPng(Vector2 screenPosition, Vector2Int size)
+        {
+            Color[] pixels = InternalEditorUtility.ReadScreenPixel(screenPosition, size.x, size.y);
+            if (pixels == null || pixels.Length != size.x * size.y) return null;
+
+            var texture = new Texture2D(size.x, size.y, TextureFormat.RGB24, false);
+            try
+            {
+                texture.SetPixels(pixels);
+                texture.Apply();
+                byte[] png = texture.EncodeToPNG();
+                return png != null && IsPng(png) ? png : null;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        /// <summary>
+        /// Whether a window at this position can be read from the display with these bounds. ReadScreenPixel takes the
+        /// display that contains the position, and ends the whole Editor if there is none.
+        /// </summary>
+        internal static bool StartsOnDisplay(Vector2 screenPosition, Rect display) => display.Contains(screenPosition);
+
+        /// <summary>
+        /// The rectangle that ReadScreenPixel asks macOS for. It starts before the position, by half the size in
+        /// pixels, so it always contains the position. The scale is that of the display: 1, or 2 for Retina.
+        /// </summary>
+        internal static Rect ReadArea(Vector2 screenPosition, Vector2Int size, float scale) =>
+            new Rect(screenPosition - (Vector2)size / (2 * scale), size);
+
+        // ReadScreenPixel ends the whole Editor with a failed assertion if macOS gives it no image: while the screen is
+        // locked or asleep, or for a position on no display. So only a window that starts on the main display is read,
+        // and macOS is asked first for the same rectangle. Both scales are asked, to not depend on which one Unity uses.
+#if UNITY_EDITOR_OSX
+        private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScreenRect
+        {
+            public double X, Y, Width, Height;
+        }
+
+        [DllImport(CoreGraphics)]
+        private static extern uint CGMainDisplayID();
+
+        [DllImport(CoreGraphics)]
+        private static extern ScreenRect CGDisplayBounds(uint display);
+
+        [DllImport(CoreGraphics)]
+        private static extern IntPtr CGDisplayCreateImageForRect(uint display, ScreenRect rect);
+
+        [DllImport(CoreGraphics)]
+        private static extern void CGImageRelease(IntPtr image);
+
+        private static bool ScreenGivesPixels(Vector2 screenPosition, Vector2Int size)
+        {
+            uint display = CGMainDisplayID();
+            return StartsOnDisplay(screenPosition, MainDisplayBounds())
+                && DisplayGivesImage(display, ReadArea(screenPosition, size, 1))
+                && DisplayGivesImage(display, ReadArea(screenPosition, size, 2));
+        }
+
+        internal static Rect MainDisplayBounds()
+        {
+            ScreenRect bounds = CGDisplayBounds(CGMainDisplayID());
+            return new Rect((float)bounds.X, (float)bounds.Y, (float)bounds.Width, (float)bounds.Height);
+        }
+
+        private static bool DisplayGivesImage(uint display, Rect area)
+        {
+            var rect = new ScreenRect { X = area.x, Y = area.y, Width = area.width, Height = area.height };
+            IntPtr image = CGDisplayCreateImageForRect(display, rect);
+            CGImageRelease(image);
+            return image != IntPtr.Zero;
+        }
+#else
+        private static bool ScreenGivesPixels(Vector2 screenPosition, Vector2Int size) => true;
+#endif
 
         private static bool IsPng(byte[] bytes)
         {

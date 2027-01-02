@@ -1,6 +1,6 @@
 # Security Policy
 
-Nexus Unity is a local Unity Editor automation package. It intentionally exposes powerful editor operations, including file writes, asset changes, play mode control, reflection-based inspection, and code compilation. Treat the server as a trusted local developer tool, not as a network service.
+Nexus Unity is a local Unity Editor automation package. It intentionally exposes powerful editor operations, including file writes, asset changes, play mode control, reflection-based inspection (private members included), and code compilation. Treat the server as a trusted local developer tool, not as a network service.
 
 ## Supported Versions
 

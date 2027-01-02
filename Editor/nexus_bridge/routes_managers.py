@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import _transport
 from .routes_base import (
+    _FIELD_NOTES_KEY,
     ActionHandler,
     JsonObject,
     JsonRpcResponse,
@@ -13,6 +14,7 @@ from .routes_base import (
     _dispatch,
     _error_object,
     _invalid_action,
+    _result_object,
     _transform_params,
 )
 
@@ -107,6 +109,24 @@ def _route_get(args: JsonObject) -> JsonRpcResponse:
     return {"result": {"status": "Success", "data": {**data, "children": children}}}
 
 
+def _ignored_names_text(params: JsonObject, copy: JsonObject) -> str | None:
+    """Why this answer of duplicate_object is no success: an older package ignored ``names``. Otherwise None."""
+    if params.get("names") is None or "instance_id" not in copy or "objects" in copy:
+        return None
+    return (
+        f"This Unity package does not know 'names'. It made ONE copy, '{copy.get('name')}' "
+        f"(instance_id {copy['instance_id']}), and no other. Rename or destroy it, and update the package."
+    )
+
+
+def _duplicate(args: JsonObject) -> JsonRpcResponse:
+    """Send ``names`` if given; an older package ignores them, and that must not look like a success."""
+    params = {"instance_id": args.get("instance_id"), **_compact({"names": args.get("names")})}
+    response = _transport.call_unity("duplicate_object", params)
+    message = _ignored_names_text(params, _result_object(response))
+    return response if message is None else {"error": {"code": -32000, "message": message}}
+
+
 _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
     "set_name": lambda args: _transport.call_unity(
         "set_property",
@@ -118,7 +138,7 @@ _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
     ),
     "set_transform": lambda args: _transport.call_unity("set_transform", _transform_params(args)),
     "destroy": _instance_call("destroy_game_object"),
-    "duplicate": _instance_call("duplicate_object"),
+    "duplicate": _duplicate,
     "set_active": _instance_call("set_active", "active"),
     "set_parent": _instance_call("set_parent", "parent_id"),
     "set_sibling_index": _instance_call("set_sibling_index", "index"),
@@ -167,6 +187,37 @@ def _route_hierarchy_manager(args: JsonObject) -> JsonRpcResponse:
     )
 
 
+def _field_params(args: JsonObject) -> JsonObject:
+    return {key: args.get(key) for key in ("instance_id", "component_name", "fields")}
+
+
+def _read_subtree(args: JsonObject) -> JsonRpcResponse:
+    """One row per component of the type on the object and below it, as the server answers it."""
+    params = {**_field_params(args), "include_children": True}
+    max_results = args.get("max_results")
+    if max_results is not None:
+        if isinstance(max_results, bool) or not isinstance(max_results, int) or not 1 <= max_results <= 500:
+            message = "max_results must be a whole number from 1 to 500. Nothing was read."
+            return {"error": {"code": -32602, "message": message}}
+        params["max_results"] = max_results
+    result, failure = _read_result("component_values", params)
+    if failure is None:
+        is_table = isinstance(result.get("rows"), list) and "root" in result
+        return {"result": result} if is_table else _no_subtree_support()
+    error = _error_object(failure)
+    # An older package ignores include_children and looks at the start object only; a newer one never gives this text.
+    is_old = isinstance(error, dict) and error.get("message") == "Component not found"
+    return _no_subtree_support() if is_old else failure
+
+
+def _no_subtree_support() -> JsonRpcResponse:
+    message = (
+        "This version of the Nexus Unity package cannot read a subtree. Update the package, or call read_fields for one "
+        "object at a time. Nothing was changed."
+    )
+    return {"error": {"code": -32000, "message": message}}
+
+
 def _read_fields(args: JsonObject) -> JsonRpcResponse:
     """Named fields under ``values``: a flat ``content`` key would pass for a finished MCP answer."""
     fields = args.get("fields")
@@ -175,15 +226,20 @@ def _read_fields(args: JsonObject) -> JsonRpcResponse:
             'read_fields needs fields: a list with at least one field name, for example ["m_Text"]. Nothing was read.'
         )
         return {"error": {"code": -32602, "message": message}}
-    params = {
-        "instance_id": args.get("instance_id"),
-        "component_name": args.get("component_name"),
-        "fields": fields,
-    }
-    values, failure = _read_result("component_values", params)
+    include_children = args.get("include_children")
+    if include_children is not None and not isinstance(include_children, bool):
+        message = "include_children must be true or false. Nothing was read."
+        return {"error": {"code": -32602, "message": message}}
+    if include_children:
+        return _read_subtree(args)
+    values, failure = _read_result("component_values", _field_params(args))
     if failure is not None:
         return failure
+    values = dict(values)
+    notes = values.pop(_FIELD_NOTES_KEY, None)
     result: JsonObject = {"status": "Success", "values": values}
+    if notes:
+        result["field_notes"] = notes
     unreadable = [name for name in dict.fromkeys(fields) if name not in values]
     if unreadable:
         result["unreadable_fields"] = unreadable
