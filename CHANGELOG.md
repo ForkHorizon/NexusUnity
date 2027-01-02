@@ -8,6 +8,9 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_wait` has the condition `seconds`: a pause of 0 to 45 seconds of real time (`condition: "seconds", seconds: 2.5`). The bridge waits by itself and does not call Unity.
 - `unity_hierarchy_manager` `duplicate` (raw `duplicate_object`) takes `names`: one copy per name, placed directly after the source, as one Undo step. With an older package the bridge answers with an error that names the single copy made; inside `batch` that operation counts as failed. The answer lists all copies in `objects` and says `prefab_link: "lost"` when a prefab instance was copied. Without `names` nothing changes.
 - `unity_component_manager` `read_fields` (raw `component_values`) reads member paths over private, computed and referenced members, for example `CurrentWave` or `sprite.name`. With `include_children: true` it returns one row per component of a whole subtree. A name that cannot be read is `null` with the reason in `field_notes` (raw: `$notes`); the raw method no longer leaves it out.
+- Object references find the object that the field needs. The path or GUID of a PNG on a `Sprite` field assigns its sprite; `{path, name}` or `{guid, name}` picks one of several, and `type` between objects with the same name; the path of a prefab or the id of a GameObject assigns the component that fits. If several fit, the error lists them (#74).
+- An object reference accepts an `instance_id` sent as text.
+- References to assets are read with their `path`, also by `read_fields`, and can be written back as they were read. If by then the id belongs to no object, or to one with another file, name or type, for example after a restart of the Editor, the object is found by `path`, `name` and `type`.
 
 ### Changed
 - **Breaking for scripts that rely on layer 0:** new objects take the layer of their parent (`create_game_object`, `create_primitive`, `create_hierarchy`, and the create actions of `unity_hierarchy_manager`). They used to land on `Default`, so user interface objects below a canvas were on the wrong layer. Objects without a parent stay on `Default`.
@@ -19,6 +22,8 @@ All notable public changes to Nexus Unity are documented here.
 - `ui_capture_window_snapshot` and `capture_inspector_screenshot` say why a window could not be captured, for example because Unity is not the active application. Before, the reason was only in the Unity log (#98). They no longer write a warning to the Console for it.
 - macOS: asking for an image of an Editor window or of the Inspector no longer ends the whole Editor while the screen is locked or asleep, or when the top-left corner of the window is not on the main display. The answer then says that there are no pixels. This also means that a window whose top-left corner is not on the main display, for example a window on a second display, now always gets this reason instead of a picture.
 - `invoke_method` on a method that returns a `Task` or `ValueTask` no longer freezes the Editor by waiting for it. A task that is still running answers `"task": "running"` at once, and the method continues in Unity; if it fails later, the exception is in the Console. A finished task answers with its value (before: the fields of the `Task` object), and a failed or cancelled task is an error (before: `Success`).
+- A reference from an open prefab to an object of a scene is an error. Before, the answer was `Success` and Unity stored null when it saved the prefab. For a saved asset the error now names this reason; before, it named a wrong type.
+- An `instance_id` with more than 32 bits is no longer cut to the id of another object when it is written into a field.
 
 ## [1.8.0] - 2027-01-02
 
