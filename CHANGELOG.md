@@ -4,6 +4,9 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- `unity_component_manager` `read_fields` (raw `component_values`) reads member paths over private, computed and referenced members, for example `CurrentWave` or `sprite.name`. With `include_children: true` it returns one row per component of a whole subtree. A name that cannot be read is `null` with the reason in `field_notes` (raw: `$notes`); the raw method no longer leaves it out.
+
 ## [1.8.0] - 2027-01-02
 
 ### Upgrade notes

@@ -83,31 +83,12 @@ namespace UnityMCP.Editor
 
         private static JToken ComponentValues(JToken p)
         {
+            if (p?["include_children"]?.Value<bool?>() == true) return ReadSubtree(p, p["fields"] as JArray);
+
             var go = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p)) as GameObject;
             var comp = go?.GetComponent(p["component_name"].ToString());
             if (comp == null) throw new Exception("Component not found");
-
-            JArray fields = p["fields"] as JArray;
-            if (fields == null || fields.Count == 0) throw new Exception("fields array is required");
-
-            SerializedObject so = new SerializedObject(comp);
-            JObject result = new JObject();
-            var budget = new AnswerBudget();
-            foreach (var field in fields)
-            {
-                string fieldName = field.ToString();
-                var prop = FindPropertyFuzzy(so, fieldName);
-                if (prop != null)
-                {
-                    try { result[fieldName] = SerializeField(prop, false, budget); } 
-                    catch (Exception e) { NexusEditorLog.Warning(NexusLogCategory.Api, $"[MCP] Serialization error for {fieldName}: {e.Message}"); }
-                }
-                else
-                {
-                    result[fieldName] = null;
-                }
-            }
-            return result;
+            return ReadComponent(comp, AskedNames(p["fields"] as JArray));
         }
 
         private static JToken GetComponentSchema(JToken p)
