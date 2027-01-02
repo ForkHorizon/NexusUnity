@@ -20,6 +20,7 @@ Public contribution flow:
 - `main` is release-only and should be protected from direct contributor pushes.
 - Direct pushes to `main` and `development` are blocked for everyone, including maintainers.
 - Maintainers promote reviewed `development` changes to `main` only through a release pull request.
+- GitHub runs closing keywords (`Closes #n`) only when a change reaches `main`, the default branch, so issues close at the release and not at the merge into `development`.
 
 Use `CHANGELOG.md` as the source of truth during development:
 
@@ -65,6 +66,9 @@ When preparing the release, choose the version by semantic versioning:
    - `bash scripts/prepush-validate.sh --integration` when a local Unity project is available.
    - Public API stress audit comparing raw `list_tools` with the MCP bridge catalog and exercising mutating tools in a disposable namespace.
    - Optional project auditor/lint pass.
+6. Check the issues before the release pull request is merged:
+   - List every `Closes` and `Refs` since the last tag (commit messages and pull request texts) in the release pull request, and check each `Closes` against the code. If part of an issue is still open, list it as `Refs`; a `Closes` in a commit message closes it anyway, so reopen it after the merge.
+   - After the merge, check that exactly the listed `Closes` issues are closed, and comment on each `Refs` issue what the release already changed.
 
 ## Tagging
 
