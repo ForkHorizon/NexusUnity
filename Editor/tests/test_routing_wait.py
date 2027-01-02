@@ -5,6 +5,7 @@ from typing import Any
 from unittest.mock import call, patch
 
 from nexus_bridge import routing
+from nexus_bridge.schemas import MCP_TOOLS
 
 
 def _idle(reason: str, compile_epoch: int, reload_epoch: int, ready: bool = True) -> dict[str, Any]:
@@ -292,6 +293,59 @@ class UiAutomationRoutingTests(unittest.TestCase):
                 "ui_get_hierarchy",
                 {"window_title": "Nexus Unity", "max_depth": 0, "max_elements": 0},
             )
+
+
+class WaitForSecondsTests(unittest.TestCase):
+    REFUSED = "seconds must be a number from 0 to 45. Call wait again for a longer pause."
+
+    def _wait(self, **args: Any) -> tuple[dict[str, Any], _Clock, Any]:
+        clock = _Clock()
+        with (
+            patch("nexus_bridge._transport.call_unity") as mock_call_unity,
+            patch("nexus_bridge.routes_editor.time.time", clock.time),
+            patch("nexus_bridge.routes_editor.time.sleep", clock.sleep),
+        ):
+            response: dict[str, Any] = routing.route_tool("wait", {"condition": "seconds", **args})
+        return response, clock, mock_call_unity
+
+    def _assert_refused(self, **args: Any) -> None:
+        response, clock, mock_call_unity = self._wait(**args)
+        self.assertEqual({"error": {"code": -32602, "message": self.REFUSED}}, response)
+        self.assertEqual(0, clock.now)
+        mock_call_unity.assert_not_called()
+
+    def test_wait_seconds_sleeps_without_calling_unity(self) -> None:
+        response, clock, mock_call_unity = self._wait(seconds=2.5)
+        self.assertEqual({"result": {"status": "Ready", "time_waited_seconds": 2.5}}, response)
+        self.assertEqual(2.5, clock.now)
+        mock_call_unity.assert_not_called()
+
+    def test_wait_seconds_accepts_both_limits(self) -> None:
+        for seconds in (0, 45):
+            with self.subTest(seconds=seconds):
+                response, clock, _mock_call_unity = self._wait(seconds=seconds, timeout_seconds=1)
+                self.assertEqual("Ready", response["result"]["status"])
+                self.assertEqual(seconds, clock.now, "timeout_seconds does not cut the pause")
+
+    def test_wait_seconds_above_45_is_rejected(self) -> None:
+        for seconds in (45.1, 60):
+            with self.subTest(seconds=seconds):
+                self._assert_refused(seconds=seconds)
+
+    def test_wait_seconds_needs_a_number(self) -> None:
+        with self.subTest("missing"):
+            self._assert_refused()
+        with self.subTest("missing, with timeout_seconds"):
+            self._assert_refused(timeout_seconds=5)
+        for seconds in (None, True, "2.5", [2], -1, float("nan"), float("inf")):
+            with self.subTest(seconds=seconds):
+                self._assert_refused(seconds=seconds)
+
+    def test_invalid_condition_lists_all_conditions(self) -> None:
+        tool = next(tool for tool in MCP_TOOLS if tool["name"] == "unity_wait")
+        response = routing.route_tool("wait", {"condition": "nonsense"})
+        listed = response["error"]["message"].split("Valid actions: ")[1].split(", ")
+        self.assertEqual(tool["inputSchema"]["properties"]["condition"]["enum"], listed)
 
 
 if __name__ == "__main__":

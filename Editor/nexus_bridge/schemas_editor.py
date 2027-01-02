@@ -164,6 +164,11 @@ WAIT_TOOL: JsonObject = {
                 "properties": {"condition": {"const": "editor_idle"}, "timeout_seconds": {"type": "integer"}},
                 "required": ["condition"],
             },
+            {
+                "description": "Pause for 0 to 45 seconds of real time; does not check Unity",
+                "properties": {"condition": {"const": "seconds"}, "seconds": {"type": "number"}},
+                "required": ["condition", "seconds"],
+            },
         ],
     },
 }

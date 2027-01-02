@@ -4,6 +4,13 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- `unity_wait` has the condition `seconds`: a pause of 0 to 45 seconds of real time (`condition: "seconds", seconds: 2.5`). The bridge waits by itself and does not call Unity.
+- `unity_hierarchy_manager` `duplicate` (raw `duplicate_object`) takes `names`: one copy per name, placed directly after the source, as one Undo step. With an older package the bridge answers with an error that names the single copy made; inside `batch` that operation counts as failed. The answer lists all copies in `objects` and says `prefab_link: "lost"` when a prefab instance was copied. Without `names` nothing changes.
+
+### Changed
+- **Breaking for scripts that rely on layer 0:** new objects take the layer of their parent (`create_game_object`, `create_primitive`, `create_hierarchy`, and the create actions of `unity_hierarchy_manager`). They used to land on `Default`, so user interface objects below a canvas were on the wrong layer. Objects without a parent stay on `Default`.
+
 ### Fixed
 - Taking a picture while the Editor is paused no longer waits 8 seconds and fails with "GPU readback timed out". The picture shows changes made since the pause, and the game does not move. If the game has no single main camera, the action `look` says so instead of returning a picture that may be old, and `nexus.capture_game_view` sets `may_be_stale`. Its answer has `is_paused: true` while the Editor is paused.
 
