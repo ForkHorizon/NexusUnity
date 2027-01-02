@@ -138,7 +138,11 @@ namespace UnityMCP.Editor
             if (p["parent_id"] != null)
             {
                 var parent = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p, "parent_id")) as GameObject;
-                if (parent != null) go.transform.SetParent(parent.transform);
+                if (parent != null)
+                {
+                    go.transform.SetParent(parent.transform);
+                    go.layer = parent.layer;
+                }
             }
             Undo.RegisterCreatedObjectUndo(go, "Create Object");
             Selection.activeGameObject = go;

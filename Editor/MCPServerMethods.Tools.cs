@@ -278,7 +278,9 @@ namespace UnityMCP.Editor
             {
                 ["instance_id"] = new JObject { ["type"] = "integer" },
                 ["component_name"] = new JObject { ["type"] = "string" },
-                ["fields"] = new JObject { ["type"] = "array", ["items"] = new JObject { ["type"] = "string" }, ["description"] = "Array of field names to read" }
+                ["fields"] = new JObject { ["type"] = "array", ["items"] = new JObject { ["type"] = "string" }, ["description"] = "Names or member paths such as sprite.name" },
+                ["include_children"] = new JObject { ["type"] = "boolean", ["description"] = "Read every component of this type below the object, one row each" },
+                ["max_results"] = new JObject { ["type"] = "integer", ["description"] = "With include_children: 1 to 500 rows, default 100" }
             }, "instance_id", "component_name", "fields"));
             tools.Add(CreateTool("get_component_schema", "Get serializable fields names/types", new JObject { ["instance_id"] = new JObject { ["type"] = "integer" }, ["component_name"] = new JObject { ["type"] = "string" } }, "instance_id", "component_name"));
             tools.Add(CreateTool("update_component", "Update component with detailed result", new JObject { ["instance_id"] = new JObject { ["type"] = "integer" }, ["component_name"] = new JObject { ["type"] = "string" }, ["properties"] = new JObject { ["type"] = "object", ["description"] = "Preferred object form for property updates" }, ["json_data"] = new JObject { ["type"] = "string", ["description"] = "Legacy JSON string form" } }, "instance_id", "component_name"));

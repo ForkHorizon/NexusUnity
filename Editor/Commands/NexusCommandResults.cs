@@ -89,6 +89,8 @@ namespace UnityMCP.Editor.Commands
         [JsonProperty("may_be_stale", DefaultValueHandling = DefaultValueHandling.Ignore)] public bool MayBeStale { get; set; }
         /// <summary>Gets or sets whether the Editor was in Play Mode when the picture was taken.</summary>
         [JsonProperty("is_playing")] public bool IsPlaying { get; set; }
+        /// <summary>Gets or sets whether the picture was taken in Play Mode while the Editor was paused. Omitted otherwise.</summary>
+        [JsonProperty("is_paused", DefaultValueHandling = DefaultValueHandling.Ignore)] public bool IsPaused { get; set; }
         /// <summary>Gets or sets source acquisition milliseconds.</summary>
         [JsonProperty("acquisition_ms")] public double AcquisitionMs { get; set; }
         /// <summary>Gets or sets readback submit milliseconds.</summary>

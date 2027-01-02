@@ -113,7 +113,11 @@ namespace UnityMCP.Editor
         {
             Undo.RegisterCreatedObjectUndo(go, "Create Primitive");
             if (!string.IsNullOrWhiteSpace(options.Name)) go.name = options.Name;
-            if (options.Parent != null) go.transform.SetParent(options.Parent, false);
+            if (options.Parent != null)
+            {
+                go.transform.SetParent(options.Parent, false);
+                go.layer = options.Parent.gameObject.layer;
+            }
 
             ApplyPrimitiveTransform(go, options);
             var renderer = go.GetComponent<Renderer>();

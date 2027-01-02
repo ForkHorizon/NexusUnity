@@ -162,8 +162,21 @@ def _read_result(operation: JsonObject, entry: Any) -> Any:
     return entry if _error_object(response) is not None else response.get("result")
 
 
+def _subtree_row(row: JsonObject, operation: JsonObject, entry: Any) -> JsonObject:
+    """An older package reads the start object only. The route knows its answers, so it judges the entry again."""
+    answer = {"result": entry} if row["ok"] else {"error": {"code": -32000, "message": _failure_text(entry)}}
+    with _transport.answered_by(lambda _method, _params: answer):
+        response = _call_route(operation)
+    error = _error_object(response)
+    if error is None:
+        return {**row, "result": response.get("result")}
+    return {**row, "ok": False, "error": _failure_text(error)}
+
+
 def _row(index: int, operation: JsonObject, method: str, entry: Any, ok: bool) -> JsonObject:
     row: JsonObject = {"index": index, "ok": ok}
+    if method == "component_values" and operation.get("include_children") is True:
+        return _subtree_row(row, operation, entry)
     if ok and method in _READS:
         return {**row, "result": _read_result(operation, entry)}
     if not ok:
@@ -177,6 +190,30 @@ def _row(index: int, operation: JsonObject, method: str, entry: Any, ok: bool) -
     if isinstance(data, dict) and "instance_id" in data:
         row["instance_id"] = data["instance_id"]
     return row
+
+
+def _count_failed_rows(result: JsonObject) -> JsonObject:
+    """The answer with the counts of its rows: the server counts a read that it did not understand as applied."""
+    rows = result["results"]
+    failed = [row["index"] for row in rows if not row["ok"]]
+    found = [index for index in failed if index not in result["failed_indexes"]]
+    if not found:
+        return result
+    message = (
+        f"This Unity package did not understand operation {', '.join(map(str, found))}, see results; the batch did not "
+        "stop there. Nothing was changed by it."
+    )
+    return {
+        "code": "partial",
+        "outcome": "partial",
+        "retryable": False,
+        **result,
+        "status": "Partial",
+        "applied": len(rows) - len(failed),
+        "failed": len(failed),
+        "failed_indexes": failed,
+        "message": f"{result['message']} {message}" if result.get("message") else message,
+    }
 
 
 def _batch_error(response: JsonRpcResponse) -> JsonRpcResponse:
@@ -248,7 +285,7 @@ def _batch_answer(operations: list[JsonObject], requests: list[JsonObject], resp
         _row(index, operations[index], requests[index]["method"], entries[index], index not in failed)
         for index in range(len(entries) - skipped)
     ]
-    return {"result": {**result, "results": rows}}
+    return {"result": _count_failed_rows({**result, "results": rows})}
 
 
 def _route_batch(args: JsonObject) -> JsonRpcResponse:
