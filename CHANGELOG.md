@@ -19,6 +19,7 @@ All notable public changes to Nexus Unity are documented here.
 - `ui_capture_window_snapshot` and `capture_inspector_screenshot` say why a window could not be captured, for example because Unity is not the active application. Before, the reason was only in the Unity log (#98). They no longer write a warning to the Console for it.
 - macOS: asking for an image of an Editor window or of the Inspector no longer ends the whole Editor while the screen is locked or asleep, or when the top-left corner of the window is not on the main display. The answer then says that there are no pixels. This also means that a window whose top-left corner is not on the main display, for example a window on a second display, now always gets this reason instead of a picture.
 - `invoke_method` on a method that returns a `Task` or `ValueTask` no longer freezes the Editor by waiting for it. A task that is still running answers `"task": "running"` at once, and the method continues in Unity; if it fails later, the exception is in the Console. A finished task answers with its value (before: the fields of the `Task` object), and a failed or cancelled task is an error (before: `Success`).
+- `invoke_method`: when the called method throws, the error now names the exception type, file and line, and the exception with its full stack trace is written to the Unity Console, so `read_logs` shows it. Before, only the message came back and the Console stayed clean. The error still starts with `Method invocation failed: <message>`.
 
 ## [1.8.0] - 2027-01-02
 
