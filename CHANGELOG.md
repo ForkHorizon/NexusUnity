@@ -4,8 +4,14 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking (raw callers):** `ui_capture_window_snapshot` returns an image only if `include_image` is `true`. Before, it tried to add one by default, which works only while Unity is the active application.
+- `unity_ui_automation` `capture_window_snapshot` of the window `Game` returns the picture of `unity_editor_controller` `look`, which also works while another app is in front.
+
 ### Fixed
 - Taking a picture while the Editor is paused no longer waits 8 seconds and fails with "GPU readback timed out". The picture shows changes made since the pause, and the game does not move. If the game has no single main camera, the action `look` says so instead of returning a picture that may be old, and `nexus.capture_game_view` sets `may_be_stale`. Its answer has `is_paused: true` while the Editor is paused.
+- `ui_capture_window_snapshot` and `capture_inspector_screenshot` say why a window could not be captured, for example because Unity is not the active application. Before, the reason was only in the Unity log (#98). They no longer write a warning to the Console for it.
+- macOS: asking for an image of an Editor window while the screen is locked or asleep no longer ends the whole Editor. The answer says that there are no pixels.
 
 ## [1.8.0] - 2027-01-02
 
