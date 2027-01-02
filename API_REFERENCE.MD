@@ -300,7 +300,9 @@ Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_windo
 `get_hierarchy` accepts `deep`, `max_depth`, and `max_elements` (with `children_truncated` and root `truncated` markers when capped). `query` accepts `name`, `text`, `class_name`, `max_depth`, and `max_results`. Window rect and snapshot actions are intended for resize/layout QA; window snapshots include rect and hierarchy (supporting `max_depth` and `max_elements`), with best-effort PNG image capture on macOS.
 
 ### `unity_wait`
-Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
+Conditions: `compilation`, `play_mode`, `import`, `editor_idle`, `seconds`.
+
+`seconds` pauses for `seconds` (a number from 0 to 45) of real time and then answers `Ready`. It does not call Unity, so `Ready` says nothing about the Editor or the game. The bridge handles one call at a time: other calls wait until the pause is over. For a longer pause call it again.
 
 While the code does not compile, `compilation` ends with `status: "Failed"`, `code: "compile_errors"` and `compile_failed: true`, also after `clear_logs`; `editor_idle` says `Ready` with `compile_failed: true`.
 

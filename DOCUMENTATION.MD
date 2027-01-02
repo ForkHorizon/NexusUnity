@@ -154,7 +154,7 @@ Version 1.6.2 preserves backward compatibility while correcting public contracts
 
 ## Recommended AI Workflow
 
-Use `unity_write_and_compile` with `confirm: true` for code edits. It writes one or more files, waits for Unity reload/import work, and returns compiler errors from the Unity Console. Use `unity_wait` when a workflow needs to block until compilation, import, play mode, or editor idle state is reached. If `unity_wait` with `compilation` says `Failed`, fix the code first: Unity still runs the old one.
+Use `unity_write_and_compile` with `confirm: true` for code edits. It writes one or more files, waits for Unity reload/import work, and returns compiler errors from the Unity Console. Use `unity_wait` when a workflow needs to block until compilation, import, play mode, or editor idle state is reached. For a plain pause of up to 45 seconds use `condition: seconds`. If `unity_wait` with `compilation` says `Failed`, fix the code first: Unity still runs the old one.
 
 For scene work, prefer manager tools:
 
