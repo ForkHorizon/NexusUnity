@@ -4,6 +4,9 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- `unity_wait` has the condition `seconds`: a pause of 0 to 45 seconds of real time (`condition: "seconds", seconds: 2.5`). The bridge waits by itself and does not call Unity.
+
 ## [1.8.0] - 2027-01-02
 
 ### Upgrade notes
