@@ -4,6 +4,15 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- Object references find the object that the field needs. The path or GUID of a PNG on a `Sprite` field assigns its sprite; `{path, name}` or `{guid, name}` picks one of several, and `type` between objects with the same name; the path of a prefab or the id of a GameObject assigns the component that fits. If several fit, the error lists them (#74).
+- An object reference accepts an `instance_id` sent as text.
+- References to assets are read with their `path`, and can be written back as they were read. If by then the id belongs to no object, or to one with another file, name or type, for example after a restart of the Editor, the object is found by `path`, `name` and `type`.
+
+### Fixed
+- A reference from an open prefab to an object of a scene is an error. Before, the answer was `Success` and Unity stored null when it saved the prefab. For a saved asset the error now names this reason; before, it named a wrong type.
+- An `instance_id` with more than 32 bits is no longer cut to the id of another object when it is written into a field.
+
 ## [1.8.0] - 2027-01-02
 
 ### Upgrade notes
