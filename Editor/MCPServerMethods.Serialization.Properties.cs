@@ -306,6 +306,15 @@ namespace UnityMCP.Editor
             return SerializeProperty(prop, detailed, new ManagedReferenceWalk(prop, budget, false));
         }
 
+        /// <summary>An object of a file also has its path: it stays right after a restart, the id does not.</summary>
+        private static JObject DescribeReference(UnityEngine.Object obj)
+        {
+            var reference = new JObject { ["instance_id"] = obj.GetRawId(), ["name"] = obj.name, ["type"] = obj.GetType().Name };
+            string path = AssetDatabase.GetAssetPath(obj);
+            if (path.Length > 0) reference["path"] = path;
+            return reference;
+        }
+
         private static JToken SerializeProperty(SerializedProperty prop, bool detailed = false, ManagedReferenceWalk walk = null)
         {
             if (walk == null)
@@ -332,7 +341,7 @@ namespace UnityMCP.Editor
                 case SerializedPropertyType.Bounds: value = new JObject { ["center"] = new JObject { ["x"] = prop.boundsValue.center.x, ["y"] = prop.boundsValue.center.y, ["z"] = prop.boundsValue.center.z }, ["size"] = new JObject { ["x"] = prop.boundsValue.size.x, ["y"] = prop.boundsValue.size.y, ["z"] = prop.boundsValue.size.z } }; break;
                 case SerializedPropertyType.ObjectReference:
                     var obj = prop.objectReferenceValue;
-                    if (obj != null) value = new JObject { ["instance_id"] = obj.GetRawId(), ["name"] = obj.name, ["type"] = obj.GetType().Name };
+                    if (obj != null) value = DescribeReference(obj);
                     break;
                 case SerializedPropertyType.ManagedReference:
                     value = SerializeManagedReference(prop, detailed, walk);

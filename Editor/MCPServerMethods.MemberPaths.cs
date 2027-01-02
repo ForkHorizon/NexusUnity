@@ -233,7 +233,7 @@ namespace UnityMCP.Editor
         private static bool TryConvertValue(object value, out JToken json)
         {
             json = value is UnityEngine.Object unityObject
-                ? new JObject { ["instance_id"] = unityObject.GetRawId(), ["name"] = unityObject.name, ["type"] = unityObject.GetType().Name }
+                ? DescribeReference(unityObject)
                 : PlainToJson(value) ?? UnityStructToJson(value);
             if (json == null && !(value is IList) && value is IFormattable formattable) json = formattable.ToString(null, CultureInfo.InvariantCulture);
             return json != null;

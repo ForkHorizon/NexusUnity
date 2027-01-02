@@ -134,6 +134,7 @@ Version 1.6.2 preserves backward compatibility while correcting public contracts
 
 - `unity_write_and_compile` is the supported public MCP macro for write, wait, and compiler-feedback workflows. Any old documentation wording that says `unity_apply_code_change` should be treated as stale.
 - `update_component` should use a `properties` object for new callers; `json_data` remains accepted for existing callers. A value that cannot be written is listed in `errors`, and the field keeps its old value. The same holds for `update_scriptable_object` and for property values in `create_hierarchy`.
+- Object references take an `instance_id`, an asset path or a GUID. The sprite inside a texture and the component on a GameObject or prefab are found by the type of the field; `{path, name}` picks one of several, and `type` between objects with the same name. What a read returned can be written back; if the id belongs to no object, or to one with another file, name or type, for example after a restart of the Editor, the sent `path`, `name` and `type` count.
 - `set_property` with `component_name` behaves like `update_component` with one property. Without it, it edits the object of `instance_id` itself; on a GameObject the name must be exact, such as `m_Layer`.
 - `unity_scene_manager` aliases such as `create_scene`, `open_scene`, `save_scene`, and `list_scenes` preserve action-specific required parameters.
 - `create_scene` accepts optional `path` and `open_if_exists` for deterministic scene assets.
@@ -154,7 +155,7 @@ Version 1.6.2 preserves backward compatibility while correcting public contracts
 
 ## Recommended AI Workflow
 
-Use `unity_write_and_compile` with `confirm: true` for code edits. It writes one or more files, waits for Unity reload/import work, and returns compiler errors from the Unity Console. Use `unity_wait` when a workflow needs to block until compilation, import, play mode, or editor idle state is reached. For a plain pause of up to 45 seconds use `condition: seconds`. If `unity_wait` with `compilation` says `Failed`, fix the code first: Unity still runs the old one.
+Use `unity_write_and_compile` with `confirm: true` for code edits. It writes one or more files, waits for Unity reload/import work, and returns compiler errors from the Unity Console. Use `unity_wait` when a workflow needs to block until compilation, import, play mode, or editor idle state is reached. For a plain pause of up to 45 seconds use `condition: seconds`. To wait for something in a running game, use `condition: member` with a member of a component instead of reading it in a loop. If `unity_wait` with `compilation` says `Failed`, fix the code first: Unity still runs the old one.
 
 For scene work, prefer manager tools:
 

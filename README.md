@@ -183,6 +183,7 @@ Version 1.6.2 keeps the public API backward-compatible while tightening schemas 
 
 - Use `unity_write_and_compile` for code-edit workflows. Older references to `unity_apply_code_change` are outdated and should not be used for the public MCP bridge.
 - `update_component` accepts the preferred `properties` object and the legacy `json_data` string form. A value that cannot be written is listed in `errors`, and the field keeps its old value.
+- Object references take an `instance_id`, an asset path or a GUID. The sprite inside a texture and the component on a GameObject or prefab are found by the type of the field; `{path, name}` picks one of several, and `type` between objects with the same name. What a read returned can be written back; if the id belongs to no object, or to one with another file, name or type, for example after a restart of the Editor, the sent `path`, `name` and `type` count.
 - `unity_scene_manager` accepts obvious aliases such as `list_scenes`, `create_scene`, `open_scene`, and `save_scene` while preserving action-specific required parameters; invalid manager actions now report the valid action names.
 - `create_scene` accepts optional `path` and `open_if_exists` so agents can create or reopen a deterministic scene asset in one call.
 - `create_primitive` accepts optional `name`, `parent_id`, `position`, `rotation`, `scale`, and `material_path`, which lets agents build visible non-origin objects without fragile follow-up calls.

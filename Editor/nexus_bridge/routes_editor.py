@@ -25,6 +25,7 @@ from .routes_base import (
     agent_error,
     json_type_name,
 )
+from .routes_wait_member import wait_for_member
 from .schemas import MCP_TOOLS
 
 
@@ -503,4 +504,6 @@ def _route_wait(args: JsonObject) -> JsonRpcResponse:
         return {"result": {**answer, "time_waited_seconds": round(time.time() - start_time, 2)}}
     if condition == "seconds":
         return _wait_for_seconds(args.get("seconds"))
-    return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle", "seconds"])
+    if condition == "member":
+        return wait_for_member(args, _WAIT_SECONDS_MAX)
+    return _invalid_action(condition, ["compilation", "play_mode", "import", "editor_idle", "seconds", "member"])
