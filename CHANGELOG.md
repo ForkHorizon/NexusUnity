@@ -11,6 +11,7 @@ All notable public changes to Nexus Unity are documented here.
 - Object references find the object that the field needs. The path or GUID of a PNG on a `Sprite` field assigns its sprite; `{path, name}` or `{guid, name}` picks one of several, and `type` between objects with the same name; the path of a prefab or the id of a GameObject assigns the component that fits. If several fit, the error lists them (#74).
 - An object reference accepts an `instance_id` sent as text.
 - References to assets are read with their `path`, also by `read_fields`, and can be written back as they were read. If by then the id belongs to no object, or to one with another file, name or type, for example after a restart of the Editor, the object is found by `path`, `name` and `type`.
+- `unity_wait` has the condition `member`: it waits until a field or property of a component has a value (`member: "CurrentWave", op: "greaterThan", value: 4`), for at most 45 seconds per call. The answer has the last value, and says when Play Mode ended, the scripts were reloaded or the object was destroyed.
 
 ### Changed
 - **Breaking for scripts that rely on layer 0:** new objects take the layer of their parent (`create_game_object`, `create_primitive`, `create_hierarchy`, and the create actions of `unity_hierarchy_manager`). They used to land on `Default`, so user interface objects below a canvas were on the wrong layer. Objects without a parent stay on `Default`.
