@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -71,12 +73,17 @@ namespace UnityMCP.Editor
 
             try
             {
-                object result = method.Invoke(target, invokeArgs);
-                return FormatResult(method, result);
+                return FormatResult(method, CallMethod(method, target, invokeArgs));
+            }
+            catch (CalledMethodException ex)
+            {
+                LogUserException(ex.InnerException, target as UnityEngine.Object);
+                throw new Exception(DescribeInvokedException(ex.InnerException, Path.GetDirectoryName(Application.dataPath)));
             }
             catch (Exception ex)
             {
-                throw new Exception($"Method invocation failed: {ex.InnerException?.Message ?? ex.Message}");
+                TryRead(() => ex.InnerException?.Message ?? ex.Message, out string message);
+                throw new Exception($"Method invocation failed: {message}");
             }
         }
 
@@ -198,6 +205,7 @@ namespace UnityMCP.Editor
         {
             if (method.ReturnType == typeof(void))
                 return new JObject { ["status"] = "Success" };
+            if (AsTask(result) is Task task) return FormatTask(method, task);
 
             if (result == null) return new JObject { ["status"] = "Success", ["result"] = JValue.CreateNull() };
 
@@ -208,7 +216,7 @@ namespace UnityMCP.Editor
             else if (result is Vector2 v2) resultToken = new JObject { ["x"] = v2.x, ["y"] = v2.y };
             else
             {
-                try { resultToken = JToken.FromObject(result); }
+                try { resultToken = JToken.FromObject(result, CreateResultSerializer()); }
                 catch { resultToken = result.ToString(); }
             }
 

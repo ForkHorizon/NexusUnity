@@ -16,6 +16,7 @@ from .routes_base import (
 )
 from .routes_managers import (
     _HIERARCHY_ALIASES,
+    _ignored_names_text,
     _route_component_manager,
     _route_hierarchy_manager,
     _route_search_manager,
@@ -161,8 +162,21 @@ def _read_result(operation: JsonObject, entry: Any) -> Any:
     return entry if _error_object(response) is not None else response.get("result")
 
 
+def _subtree_row(row: JsonObject, operation: JsonObject, entry: Any) -> JsonObject:
+    """An older package reads the start object only. The route knows its answers, so it judges the entry again."""
+    answer = {"result": entry} if row["ok"] else {"error": {"code": -32000, "message": _failure_text(entry)}}
+    with _transport.answered_by(lambda _method, _params: answer):
+        response = _call_route(operation)
+    error = _error_object(response)
+    if error is None:
+        return {**row, "result": response.get("result")}
+    return {**row, "ok": False, "error": _failure_text(error)}
+
+
 def _row(index: int, operation: JsonObject, method: str, entry: Any, ok: bool) -> JsonObject:
     row: JsonObject = {"index": index, "ok": ok}
+    if method == "component_values" and operation.get("include_children") is True:
+        return _subtree_row(row, operation, entry)
     if ok and method in _READS:
         return {**row, "result": _read_result(operation, entry)}
     if not ok:
@@ -178,6 +192,30 @@ def _row(index: int, operation: JsonObject, method: str, entry: Any, ok: bool) -
     return row
 
 
+def _count_failed_rows(result: JsonObject) -> JsonObject:
+    """The answer with the counts of its rows: the server counts a read that it did not understand as applied."""
+    rows = result["results"]
+    failed = [row["index"] for row in rows if not row["ok"]]
+    found = [index for index in failed if index not in result["failed_indexes"]]
+    if not found:
+        return result
+    message = (
+        f"This Unity package did not understand operation {', '.join(map(str, found))}, see results; the batch did not "
+        "stop there. Nothing was changed by it."
+    )
+    return {
+        "code": "partial",
+        "outcome": "partial",
+        "retryable": False,
+        **result,
+        "status": "Partial",
+        "applied": len(rows) - len(failed),
+        "failed": len(failed),
+        "failed_indexes": failed,
+        "message": f"{result['message']} {message}" if result.get("message") else message,
+    }
+
+
 def _batch_error(response: JsonRpcResponse) -> JsonRpcResponse:
     """An error of the whole call; after a broken connection nobody knows whether the batch ran."""
     error = response["error"]
@@ -186,6 +224,42 @@ def _batch_error(response: JsonRpcResponse) -> JsonRpcResponse:
         return response
     message += " It is UNKNOWN whether the batch ran: read one of its objects back before you send it again."
     return {**response, "error": {**error, "message": message}}
+
+
+def _fail_ignored_names(requests: list[JsonObject], result: JsonObject) -> JsonObject:
+    """The answer with each duplicate failed whose ``names`` an older package ignored; the package did not stop there."""
+    entries = list(result["results"])
+    ran = len(entries) - result["skipped"]
+    ignored: list[int] = []
+    for index in range(ran):
+        request, entry = requests[index], entries[index]
+        if request["method"] != "duplicate_object" or not isinstance(entry, dict):
+            continue
+        text = _ignored_names_text(request["params"], entry)
+        if text is not None:
+            entries[index] = {**entry, "message": text}
+            ignored.append(index)
+    if not ignored:
+        return result
+    failed = sorted({*result["failed_indexes"], *ignored})
+    message = (
+        f"This Unity package ignored 'names' in operation {', '.join(map(str, ignored))}: one copy without the new "
+        "names exists for each, see results. Do not send these again; update the package."
+    )
+    if ignored[0] < ran - 1:
+        message += " Later operations ran all the same."
+    return {
+        "code": "partial",
+        "outcome": "partial",
+        "retryable": False,
+        **result,
+        "status": "Partial",
+        "applied": ran - len(failed),
+        "failed": len(failed),
+        "failed_indexes": failed,
+        "message": f"{result['message']} {message}" if result.get("message") else message,
+        "results": entries,
+    }
 
 
 def _batch_answer(operations: list[JsonObject], requests: list[JsonObject], response: Any) -> JsonRpcResponse:
@@ -205,11 +279,13 @@ def _batch_answer(operations: list[JsonObject], requests: list[JsonObject], resp
         return _unknown_outcome(
             "Unexpected answer from batch_execute. The outcome is UNKNOWN: read the objects back before you send this again."
         )
+    result = _fail_ignored_names(requests, result)
+    entries, failed = result["results"], result["failed_indexes"]
     rows = [
         _row(index, operations[index], requests[index]["method"], entries[index], index not in failed)
         for index in range(len(entries) - skipped)
     ]
-    return {"result": {**result, "results": rows}}
+    return {"result": _count_failed_rows({**result, "results": rows})}
 
 
 def _route_batch(args: JsonObject) -> JsonRpcResponse:

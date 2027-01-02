@@ -164,6 +164,27 @@ WAIT_TOOL: JsonObject = {
                 "properties": {"condition": {"const": "editor_idle"}, "timeout_seconds": {"type": "integer"}},
                 "required": ["condition"],
             },
+            {
+                "description": "Pause for 0 to 45 seconds of real time; does not check Unity",
+                "properties": {"condition": {"const": "seconds"}, "seconds": {"type": "number"}},
+                "required": ["condition", "seconds"],
+            },
+            {
+                "description": (
+                    "Wait until a component member, named as in read_fields, has a value; "
+                    "op is equals by default. At most 45 seconds per call"
+                ),
+                "properties": {
+                    "condition": {"const": "member"},
+                    "instance_id": {"type": "integer"},
+                    "component_name": {"type": "string"},
+                    "member": {"type": "string"},
+                    "op": {"type": "string", "enum": ["equals", "notEquals", "greaterThan", "lessThan"]},
+                    "value": {"description": "Any JSON value"},
+                    "timeout_seconds": {"type": "integer"},
+                },
+                "required": ["condition", "instance_id", "component_name", "member", "value"],
+            },
         ],
     },
 }
