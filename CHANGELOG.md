@@ -4,6 +4,9 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- Taking a picture while the Editor is paused no longer waits 8 seconds and fails with "GPU readback timed out". The picture shows changes made since the pause, and the game does not move. If the game has no single main camera, the action `look` says so instead of returning a picture that may be old, and `nexus.capture_game_view` sets `may_be_stale`. Its answer has `is_paused: true` while the Editor is paused.
+
 ## [1.8.0] - 2027-01-02
 
 ### Upgrade notes
