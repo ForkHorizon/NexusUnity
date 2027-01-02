@@ -16,6 +16,7 @@ namespace UnityMCP.Editor
         private const int MaxListItems = 20;
         private const int MaxCloseNames = 3;
         private const int MaxExceptionText = 200;
+        private const int MaxWrappers = 4;
         private const BindingFlags DeclaredMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
         /// <summary>
@@ -75,7 +76,7 @@ namespace UnityMCP.Editor
                 {
                     string reason = ReasonNotToRead(current, member, prefix);
                     if (reason != null) return new FieldRead(null, "blocked_getter", $"'{prefix}{parts[i]}' was not read: {reason}");
-                    current = member is FieldInfo field ? field.GetValue(current) : CallGetter((PropertyInfo)member, current);
+                    current = ReadMember(current, member);
                 }
                 catch (Exception e) { return GetterFailed(prefix + parts[i], e); }
             }
@@ -85,16 +86,52 @@ namespace UnityMCP.Editor
         }
 
         /// <summary>
-        /// Mono ends the Editor when PropertyInfo.GetValue meets a ref struct, or Invoke a function pointer. So the type is checked first,
-        /// and the getter is invoked itself. Mono has no flag for a function pointer: its type has no base type, like object and interfaces.
+        /// The only place that reads a member. The declared type is checked before the read, and the value after it, because a member of
+        /// type object can hold an array of pointers. The getter is invoked itself: PropertyInfo.GetValue ends the Editor for a ref struct.
         /// </summary>
-        private static object CallGetter(PropertyInfo property, object target)
+        private static object ReadMember(object target, MemberInfo member)
         {
-            Type type = property.PropertyType;
+            var property = member as PropertyInfo;
+            Type refused = property?.PropertyType ?? ((FieldInfo)member).FieldType;
+            if (!IsUntouchable(refused))
+            {
+                object value = property != null ? property.GetGetMethod(true).Invoke(target, null) : ((FieldInfo)member).GetValue(target);
+                refused = value == null ? null : UntouchableArrayIn(value, MaxWrappers);
+                if (refused == null) return value;
+            }
+            throw new NotSupportedException($"Reflection cannot read a value of the type {refused.Name}.");
+        }
+
+        /// <summary>
+        /// True if a value of this type, or an item of this array, must never be touched as an object: Mono then takes an address for an
+        /// object and ends the Editor. It has no flag for a function pointer: such a type has no base type, like object and interfaces.
+        /// </summary>
+        private static bool IsUntouchable(Type type)
+        {
+            while (type.IsArray) type = type.GetElementType();
             bool isFunctionPointer = type.BaseType == null && !type.IsInterface && type != typeof(object);
-            if (type.IsByRef || type.IsByRefLike || type.IsPointer || isFunctionPointer)
-                throw new NotSupportedException($"Reflection cannot read a value of the type {type.Name}.");
-            return property.GetGetMethod(true).Invoke(target, null);
+            return type.IsByRef || type.IsByRefLike || type.IsPointer || isFunctionPointer;
+        }
+
+        /// <summary>
+        /// The type of an untouchable array that this value is, or whose items it hands out: ArrayList.Adapter(array) and array.GetEnumerator()
+        /// keep the array in a field. Null if there is none. A field of type object is not followed, it can hold such an item.
+        /// </summary>
+        private static Type UntouchableArrayIn(object value, int depth)
+        {
+            Type type = value.GetType();
+            if (type.IsArray) return IsUntouchable(type) ? type : null;
+            if (depth == 0 || !(value is IList || value is IEnumerator)) return null;
+            for (Type t = type; t != null; t = t.BaseType)
+                foreach (FieldInfo field in t.GetFields(DeclaredMembers))
+                {
+                    if (field.FieldType.IsArray && IsUntouchable(field.FieldType)) return field.FieldType;
+                    bool canWrap = typeof(IEnumerable).IsAssignableFrom(field.FieldType) || typeof(IEnumerator).IsAssignableFrom(field.FieldType);
+                    object inner = canWrap ? field.GetValue(value) : null;
+                    Type found = inner == null ? null : UntouchableArrayIn(inner, depth - 1);
+                    if (found != null) return found;
+                }
+            return null;
         }
 
         /// <summary>Why this getter must not run on this object, as the end of a sentence; null if it can run.</summary>
