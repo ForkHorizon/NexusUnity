@@ -338,6 +338,8 @@ Invokes a C# method on a component through reflection.
 
 Methods that return a `Task` or `ValueTask` are started, never waited for. A finished task answers like a method that returns its value. A running one answers `{"status": "Success", "task": "running", "hint": "…"}`: its return value is not sent, so read its effect with another call. A failed or cancelled task is an error. A task inside a returned object is written as `Task (not read)`; so is a result that is still a task after 10,000 nested tasks, for example a task that returns itself. The method itself runs on Unity's main thread: one that blocks there, for example with its own `.Wait()`, still blocks the Editor.
 
+If the method throws, the error is `Method invocation failed: <message> (<Type> at <file>:<line>). The full trace is in the Console (read_logs).` The place is the first line of the stack trace that has a source file. The exception itself is written to the Unity Console, unless the game has switched its log off; then the last sentence is missing.
+
 ### `unity_dump_scene_graph`
 Returns a recursive tree of the active scene.
 

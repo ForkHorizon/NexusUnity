@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -72,12 +73,17 @@ namespace UnityMCP.Editor
 
             try
             {
-                object result = method.Invoke(target, invokeArgs);
-                return FormatResult(method, result);
+                return FormatResult(method, CallMethod(method, target, invokeArgs));
+            }
+            catch (CalledMethodException ex)
+            {
+                LogUserException(ex.InnerException, target as UnityEngine.Object);
+                throw new Exception(DescribeInvokedException(ex.InnerException, Path.GetDirectoryName(Application.dataPath)));
             }
             catch (Exception ex)
             {
-                throw new Exception($"Method invocation failed: {ex.InnerException?.Message ?? ex.Message}");
+                TryRead(() => ex.InnerException?.Message ?? ex.Message, out string message);
+                throw new Exception($"Method invocation failed: {message}");
             }
         }
 

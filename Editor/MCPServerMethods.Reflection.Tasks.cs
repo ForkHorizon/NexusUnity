@@ -40,8 +40,8 @@ namespace UnityMCP.Editor
             for (int i = 0; i < MaxNestedTasks; i++)
             {
                 if (!task.IsCompleted) return AnswerRunning(task);
-                if (task.IsFaulted) throw new TargetInvocationException(task.Exception.InnerException);
-                if (task.IsCanceled) throw new TargetInvocationException(new TaskCanceledException(task));
+                if (task.IsFaulted) throw new CalledMethodException(task.Exception.InnerException);
+                if (task.IsCanceled) throw new CalledMethodException(new TaskCanceledException(task));
                 if (!TryGetValue(task, out object value)) return new JObject { ["status"] = "Success" };
 
                 Task inner = AsTask(value);
@@ -74,8 +74,9 @@ namespace UnityMCP.Editor
         /// <summary>
         /// Debug.LogException for an exception of the user's code, from any thread. Unity reads Message and StackTrace
         /// of the exception and its inner ones, and the whole Editor crashes if one of them throws. Then only text is logged.
+        /// A click on the Console entry highlights <paramref name="context"/>. Never throws, also if the game's log does.
         /// </summary>
-        internal static void LogUserException(Exception exception)
+        internal static void LogUserException(Exception exception, UnityEngine.Object context = null)
         {
             var text = new StringBuilder();
             bool readable = true;
@@ -86,8 +87,15 @@ namespace UnityMCP.Editor
                 if (e != exception) text.Append("Inner exception: ");
                 text.Append(e.GetType().FullName).Append(": ").AppendLine(message).AppendLine(stackTrace);
             }
-            if (readable) Debug.LogException(exception);
-            else Debug.LogError(text.ToString());
+            try
+            {
+                if (readable) Debug.LogException(exception, context);
+                else Debug.LogError(text.ToString(), context);
+            }
+            catch (Exception)
+            {
+                // The game's own log handler failed. The answer of the call matters more, and another log would fail too.
+            }
         }
 
         private static bool TryRead(Func<string> read, out string value)
