@@ -569,5 +569,26 @@ namespace UnityMCP.Editor.Tests
             public int x;
             public int y;
         }
+
+        [Test]
+        public void SpriteByTexturePath_AssignsTheSprite()
+        {
+            string path = ReferenceConversionTests.CreateTexture("Ring", TextureImporterType.Sprite);
+            try
+            {
+                AssertAllWritten(Update($"{{\"icon\":\"{path}\"}}"), 1);
+                Assert.IsTrue(_probe.icon != null && _probe.icon == AssetDatabase.LoadAssetAtPath<Sprite>(path));
+            }
+            finally { AssetDatabase.DeleteAsset(ReferenceConversionTests.Folder); }
+        }
+
+        [TestCase("\"{0}\"")]
+        [TestCase("{{\"instance_id\":\"{0}\"}}")]
+        public void ReferenceAsNumberText_AssignsTheObject(string form)
+        {
+            _probe.target = null;
+            AssertAllWritten(Update($"{{\"target\":{string.Format(CultureInfo.InvariantCulture, form, _held.GetRawId())}}}"), 1);
+            Assert.AreSame(_held, _probe.target);
+        }
     }
 }
