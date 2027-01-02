@@ -250,6 +250,8 @@ If no object has the id `-1202`, the answer is:
    {"index": 1, "ok": false, "error": "Object not found"}]}
 ```
 
+`duplicate` with `names` (1 to 100 texts) makes one copy per name, directly after the source and in this order, as one Undo step. It returns the copies in `objects` (`name`, `instance_id`, `path`); `name` and `instance_id` at the top are the first copy. A copy of a prefab instance is a plain object: the answer then has `prefab_link: "lost"`. Without `names` it makes one copy with the name of the source, as the last child. The raw method `duplicate_object` behaves the same.
+
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
@@ -300,7 +302,9 @@ Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_windo
 `get_hierarchy` accepts `deep`, `max_depth`, and `max_elements` (with `children_truncated` and root `truncated` markers when capped). `query` accepts `name`, `text`, `class_name`, `max_depth`, and `max_results`. Window rect and snapshot actions are intended for resize/layout QA; window snapshots include rect and hierarchy (supporting `max_depth` and `max_elements`), with best-effort PNG image capture on macOS.
 
 ### `unity_wait`
-Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
+Conditions: `compilation`, `play_mode`, `import`, `editor_idle`, `seconds`.
+
+`seconds` pauses for `seconds` (a number from 0 to 45) of real time and then answers `Ready`. It does not call Unity, so `Ready` says nothing about the Editor or the game. The bridge handles one call at a time: other calls wait until the pause is over. For a longer pause call it again.
 
 While the code does not compile, `compilation` ends with `status: "Failed"`, `code: "compile_errors"` and `compile_failed: true`, also after `clear_logs`; `editor_idle` says `Ready` with `compile_failed: true`.
 
