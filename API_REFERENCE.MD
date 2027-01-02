@@ -334,6 +334,8 @@ Invokes a C# method on a component through reflection.
 
 `arguments` is an optional positional JSON array. Omit it for parameterless methods.
 
+Methods that return a `Task` or `ValueTask` are started, never waited for. A finished task answers like a method that returns its value. A running one answers `{"status": "Success", "task": "running", "hint": "…"}`: its return value is not sent, so read its effect with another call. A failed or cancelled task is an error. A task inside a returned object is written as `Task (not read)`; so is a result that is still a task after 10,000 nested tasks, for example a task that returns itself. The method itself runs on Unity's main thread: one that blocks there, for example with its own `.Wait()`, still blocks the Editor.
+
 ### `unity_dump_scene_graph`
 Returns a recursive tree of the active scene.
 
