@@ -8,6 +8,9 @@ All notable public changes to Nexus Unity are documented here.
 - `unity_wait` has the condition `seconds`: a pause of 0 to 45 seconds of real time (`condition: "seconds", seconds: 2.5`). The bridge waits by itself and does not call Unity.
 - `unity_hierarchy_manager` `duplicate` (raw `duplicate_object`) takes `names`: one copy per name, placed directly after the source, as one Undo step. With an older package the bridge answers with an error that names the single copy made; inside `batch` that operation counts as failed. The answer lists all copies in `objects` and says `prefab_link: "lost"` when a prefab instance was copied. Without `names` nothing changes.
 
+### Fixed
+- `invoke_method` on a method that returns a `Task` or `ValueTask` no longer freezes the Editor by waiting for it. A task that is still running answers `"task": "running"` at once, and the method continues in Unity; if it fails later, the exception is in the Console. A finished task answers with its value (before: the fields of the `Task` object), and a failed or cancelled task is an error (before: `Success`).
+
 ## [1.8.0] - 2027-01-02
 
 ### Upgrade notes

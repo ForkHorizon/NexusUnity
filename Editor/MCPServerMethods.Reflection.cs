@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -198,6 +199,7 @@ namespace UnityMCP.Editor
         {
             if (method.ReturnType == typeof(void))
                 return new JObject { ["status"] = "Success" };
+            if (AsTask(result) is Task task) return FormatTask(method, task);
 
             if (result == null) return new JObject { ["status"] = "Success", ["result"] = JValue.CreateNull() };
 
@@ -208,7 +210,7 @@ namespace UnityMCP.Editor
             else if (result is Vector2 v2) resultToken = new JObject { ["x"] = v2.x, ["y"] = v2.y };
             else
             {
-                try { resultToken = JToken.FromObject(result); }
+                try { resultToken = JToken.FromObject(result, CreateResultSerializer()); }
                 catch { resultToken = result.ToString(); }
             }
 
