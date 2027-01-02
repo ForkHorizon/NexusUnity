@@ -63,6 +63,14 @@ namespace UnityMCP.Editor.Capture
             _reloading = false;
         }
 
+        /// <summary>Runs one poll of every pending read now, without an Editor update.</summary>
+        internal static void PollPendingForTests()
+        {
+            Pending[] snapshot;
+            lock (PendingReads) snapshot = PendingReads.ToArray();
+            foreach (Pending pending in snapshot) pending.Poll();
+        }
+
         /// <summary>
         /// True when a GPU readback is in the pending list. <paramref name="done"/> is the current request.done flag.
         /// </summary>
@@ -145,6 +153,8 @@ namespace UnityMCP.Editor.Capture
         {
             pending.EditorTicks++;
             pending.Timings.EditorTicksSubmitToDone = pending.EditorTicks;
+            // A paused Editor runs no player frame, and only a player frame moves the request on. Update() does not block.
+            if (!pending.Request.done) pending.Request.Update();
             if (!pending.Request.done)
             {
                 HandleIncompletePoll(pending);

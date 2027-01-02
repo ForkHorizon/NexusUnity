@@ -181,6 +181,7 @@ namespace UnityMCP.Editor.Capture
             var swAcquire = Stopwatch.StartNew();
             PreparedFrame frame = await Prepare(request, cancellationToken);
             bool isPlaying = EditorApplication.isPlaying; // Still on the main thread; after the readback it is not.
+            bool isPaused = isPlaying && EditorApplication.isPaused;
             swAcquire.Stop();
             timings.SourceAcquireMs = swAcquire.Elapsed.TotalMilliseconds;
 
@@ -200,6 +201,7 @@ namespace UnityMCP.Editor.Capture
                 Source = frame.Source,
                 MayBeStale = frame.MayBeStale,
                 IsPlaying = isPlaying,
+                IsPaused = isPaused,
                 Timings = request.IncludeTelemetry ? timings : null
             };
         }
@@ -246,10 +248,11 @@ namespace UnityMCP.Editor.Capture
 
             GameViewCaptureSource.RequireGameViewTexture(GameViewCaptureSource.GameViewRtField);
             bool isPlaying = EditorApplication.isPlaying;
+            bool isPaused = EditorApplication.isPaused;
             bool editorActive = InternalEditorUtility.isApplicationActive;
             gameView.Focus();
             RenderTexture presented = RequirePresented(await WaitForPresentedRt(gameView, cancellationToken));
-            bool cameraRouteUsed = !isPlaying && !editorActive
+            bool cameraRouteUsed = GameViewCaptureSource.MayBeStale(isPlaying, editorActive, false, isPaused)
                 && GameViewCaptureSource.ShowsFirstDisplay(gameView)
                 && GameViewCaptureSource.TryRenderMainCamera(presented.width, presented.height);
             if (cameraRouteUsed) presented = RequirePresented(await WaitForRedraw(gameView, cancellationToken));
@@ -274,7 +277,7 @@ namespace UnityMCP.Editor.Capture
                 Width = output.x,
                 Height = output.y,
                 Source = "game_view",
-                MayBeStale = GameViewCaptureSource.MayBeStale(isPlaying, editorActive, cameraRouteUsed)
+                MayBeStale = GameViewCaptureSource.MayBeStale(isPlaying, editorActive, cameraRouteUsed, isPaused)
             };
         }
 

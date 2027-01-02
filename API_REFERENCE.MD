@@ -171,7 +171,7 @@ Schema compatibility notes:
 
 ### Screenshot results
 
-`capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`. `capture_game_view_screenshot` is deprecated: use the action `look`, or `nexus.capture_game_view`.
+`capture_game_view_screenshot` and `capture_inspector_screenshot` return `success`, `message`, and `duration_ms`, plus a `data` object containing `width`, `height`, `format`, and `image_base64`. The default Game View format remains `png`. Optional Game View parameters are `format` (`png` or `jpg`/`jpeg`), `quality` / `jpeg_quality` (1–100, JPEG only), `width`, `height`, `max_long_edge`, and `include_telemetry`. Output size is capped at 8192 pixels on the longest edge. The legacy top-level `status`, `format`, and successful `image_base64` fields remain available for existing raw clients; Inspector responses also retain `ui_layout`. `capture_game_view_screenshot` is deprecated: use the action `look`, or `nexus.capture_game_view`. If the Inspector cannot be read from the screen, `message` ends with the reason.
 
 Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`, `nexus.capture_game_view`, and `nexus.asset_impact` (and their `nexus_*` aliases) share one handler and description per command. Each returns the same envelope on Legacy HTTP and, when `com.unity.pipeline` is installed, from the optional Pipeline `[CliCommand]`. Those CLI parameters use the same name, description, order, and default as the canonical descriptor. `list_tools` still publishes type and description only.
 
@@ -179,7 +179,7 @@ Canonical high-level commands `nexus.project_map`, `nexus.group_compile_errors`,
 {"ok": true, "data": {}, "error": null, "meta": {"ms": 0, "mode": "legacy", "gen": 1, "request_id": null}}
 ```
 
-`data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. `is_playing` is the mode at the time of the picture. `may_be_stale: true` appears only if the picture may show an old state. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
+`data` is the command payload. `nexus.capture_game_view` defaults to JPEG with a 768 px longest edge (`max_dimension` 1024 opts in; 0 keeps the source size). `view` is `game` or `scene`. A `target` name/path or `instance_id` crops Game View to that object, or frames the Scene View on it. `delivery:"file"` returns `file_path` and omits `base64`; the default returns `base64` only. `source` is `game_view` or `scene_view`. `is_playing` is the mode at the time of the picture. `may_be_stale: true` appears only if the picture may show an old state. `is_paused: true` appears only if the picture was taken in Play Mode while the Editor was paused. Aliases `nexus_look` and `nexus.look` call the same command and are not listed twice. `meta.gen` is the editor session generation (`sessionGeneration` on `get_server_status`), not `compile_epoch`. `meta.mode` is the effective runtime, `legacy` or `pipeline`. A string `request_id` argument is copied into `meta.request_id` and is not the JSON-RPC `id`. These reads are not cached.
 
 ### Asset impact (`nexus.asset_impact`)
 
@@ -250,6 +250,10 @@ If no object has the id `-1202`, the answer is:
    {"index": 1, "ok": false, "error": "Object not found"}]}
 ```
 
+`duplicate` with `names` (1 to 100 texts) makes one copy per name, directly after the source and in this order, as one Undo step. It returns the copies in `objects` (`name`, `instance_id`, `path`); `name` and `instance_id` at the top are the first copy. A copy of a prefab instance is a plain object: the answer then has `prefab_link: "lost"`. Without `names` it makes one copy with the name of the source, as the last child. The raw method `duplicate_object` behaves the same.
+
+`create_empty`, `create_primitive` and `create_hierarchy` give a new object the layer of its parent, as Unity's own GameObject menu does. Without a parent it is on layer 0 (`Default`). `set_parent`, `duplicate` and `instantiate_prefab` do not change layers.
+
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
@@ -282,7 +286,7 @@ Actions: `search`, `explore`, `read`, `update`, `create_material`, `import`, `re
 ### `unity_editor_controller`
 Actions: `undo`, `redo`, `play`, `pause`, `step`, `menu`, `read_logs`, `clear_logs`, `get_state`, `get_server_status`, `refresh_assets`, `run_tests`, `get_test_results`, `run_tests_wait`, `get_tool_usage_stats`, `reset_tool_usage_stats`, `look`.
 
-`look` returns a picture of the Game view as an MCP image block, plus its size, `source` and `is_playing`. `instance_id` (an id or a scene path such as `Canvas/Shop/Buy`) crops the picture to one object. `max_dimension` is the long edge, default 768, at most 1568. It works while another app is in front, in Edit Mode and in Play Mode. If Unity cannot give a current picture (Edit Mode, another app in front, and no single main camera), `look` returns an error instead of an old picture. From the command line it writes a file and returns `file_path`.
+`look` returns a picture of the Game view as an MCP image block, plus its size, `source` and `is_playing`. `instance_id` (an id or a scene path such as `Canvas/Shop/Buy`) crops the picture to one object. `max_dimension` is the long edge, default 768, at most 1568. It works while another app is in front, in Edit Mode and in Play Mode. If Unity cannot give a current picture (Edit Mode, another app in front, and no single main camera), `look` returns an error instead of an old picture. From the command line it writes a file and returns `file_path`. It also works while the Editor is paused; the text block then has `is_paused: true`, and the game does not move. If the game has no single main camera, `look` returns an error while paused, because changes made since the pause could be missing.
 
 `read_logs` returns the newest `count` entries (default 100), newest first. `filter` narrows them before `count` is applied. Exactly `error`, `exception`, `warning` or `log` (any case) selects this type; the types are separate, so `error` does not include exceptions. Any other text selects entries whose message or stack trace contains it; it is case-sensitive and not a regular expression. If nothing matches, `hint` explains the filter. Only entries since the last script reload are kept, at most the newest 5,000. The raw method has `filter_type` and `search_text` for the same.
 
@@ -299,10 +303,12 @@ If the file of an open scene was changed outside Unity, the answer has `scenes`,
 ### `unity_ui_automation`
 Actions: `list_windows`, `get_hierarchy`, `query`, `get_window_rect`, `set_window_rect`, `capture_window_snapshot`, `click`, `input`.
 
-`get_hierarchy` accepts `deep`, `max_depth`, and `max_elements` (with `children_truncated` and root `truncated` markers when capped). `query` accepts `name`, `text`, `class_name`, `max_depth`, and `max_results`. Window rect and snapshot actions are intended for resize/layout QA; window snapshots include rect and hierarchy (supporting `max_depth` and `max_elements`), with best-effort PNG image capture on macOS.
+`get_hierarchy` accepts `deep`, `max_depth`, and `max_elements` (with `children_truncated` and root `truncated` markers when capped). `query` accepts `name`, `text`, `class_name`, `max_depth`, and `max_results`. Window rect and snapshot actions are intended for resize/layout QA; window snapshots include rect and hierarchy (supporting `max_depth` and `max_elements`). `include_image` is `false` by default; with `true` the window is read from the screen, which works only while Unity is the active application, and otherwise the answer says why there is no image. On macOS the top-left corner of the window must also be on the main display, and the screen must not be locked or asleep. For the window `Game` the bridge returns the picture of `unity_editor_controller` `look` instead, unless `include_image` is `false`.
 
 ### `unity_wait`
-Conditions: `compilation`, `play_mode`, `import`, `editor_idle`.
+Conditions: `compilation`, `play_mode`, `import`, `editor_idle`, `seconds`.
+
+`seconds` pauses for `seconds` (a number from 0 to 45) of real time and then answers `Ready`. It does not call Unity, so `Ready` says nothing about the Editor or the game. The bridge handles one call at a time: other calls wait until the pause is over. For a longer pause call it again.
 
 While the code does not compile, `compilation` ends with `status: "Failed"`, `code: "compile_errors"` and `compile_failed: true`, also after `clear_logs`; `editor_idle` says `Ready` with `compile_failed: true`.
 

@@ -14,6 +14,7 @@ from .routes_base import (
     _dispatch,
     _error_object,
     _invalid_action,
+    _result_object,
     _transform_params,
 )
 
@@ -108,6 +109,24 @@ def _route_get(args: JsonObject) -> JsonRpcResponse:
     return {"result": {"status": "Success", "data": {**data, "children": children}}}
 
 
+def _ignored_names_text(params: JsonObject, copy: JsonObject) -> str | None:
+    """Why this answer of duplicate_object is no success: an older package ignored ``names``. Otherwise None."""
+    if params.get("names") is None or "instance_id" not in copy or "objects" in copy:
+        return None
+    return (
+        f"This Unity package does not know 'names'. It made ONE copy, '{copy.get('name')}' "
+        f"(instance_id {copy['instance_id']}), and no other. Rename or destroy it, and update the package."
+    )
+
+
+def _duplicate(args: JsonObject) -> JsonRpcResponse:
+    """Send ``names`` if given; an older package ignores them, and that must not look like a success."""
+    params = {"instance_id": args.get("instance_id"), **_compact({"names": args.get("names")})}
+    response = _transport.call_unity("duplicate_object", params)
+    message = _ignored_names_text(params, _result_object(response))
+    return response if message is None else {"error": {"code": -32000, "message": message}}
+
+
 _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
     "set_name": lambda args: _transport.call_unity(
         "set_property",
@@ -119,7 +138,7 @@ _HIERARCHY_MODIFY_ACTIONS: dict[str, ActionHandler] = {
     ),
     "set_transform": lambda args: _transport.call_unity("set_transform", _transform_params(args)),
     "destroy": _instance_call("destroy_game_object"),
-    "duplicate": _instance_call("duplicate_object"),
+    "duplicate": _duplicate,
     "set_active": _instance_call("set_active", "active"),
     "set_parent": _instance_call("set_parent", "parent_id"),
     "set_sibling_index": _instance_call("set_sibling_index", "index"),

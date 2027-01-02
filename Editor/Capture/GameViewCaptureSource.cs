@@ -45,10 +45,13 @@ namespace UnityMCP.Editor.Capture
             return rt;
         }
 
-        /// <summary>In Edit Mode Unity does not redraw the Game View while another app is in front.</summary>
-        internal static bool MayBeStale(bool isPlaying, bool editorActive, bool cameraRouteUsed)
+        /// <summary>
+        /// Unity does not redraw the Game View in Edit Mode while another app is in front, and in Play Mode while the Editor is
+        /// paused. The pause button in Edit Mode changes nothing.
+        /// </summary>
+        internal static bool MayBeStale(bool isPlaying, bool editorActive, bool cameraRouteUsed, bool isPaused = false)
         {
-            return !isPlaying && !editorActive && !cameraRouteUsed;
+            return !cameraRouteUsed && (isPlaying ? isPaused : !editorActive);
         }
 
         /// <summary>True only if the window says that it shows Display 1. A window without the property counts as "no".</summary>

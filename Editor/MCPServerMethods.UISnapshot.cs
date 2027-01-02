@@ -1,3 +1,4 @@
+// Snapshot of an Editor window: rectangle, element tree and, on request, a picture.
 using System;
 using System.IO;
 using Newtonsoft.Json.Linq;
@@ -11,7 +12,7 @@ namespace UnityMCP.Editor
         private static JToken UICaptureWindowSnapshot(JToken p)
         {
             if (p == null || p["window_title"] == null) throw new Exception("window_title is required");
-            bool includeImage = p["include_image"]?.Value<bool>() ?? true;
+            bool includeImage = p["include_image"]?.Value<bool>() ?? false;
             bool includeHierarchy = p["include_hierarchy"]?.Value<bool>() ?? true;
 
             var window = FindWindow(p["window_title"].ToString());
@@ -58,20 +59,21 @@ namespace UnityMCP.Editor
 
             // 2. Fallback to surface pixel read
             var size = new Vector2Int(Mathf.RoundToInt(window.position.width), Mathf.RoundToInt(window.position.height));
-            if (size.x > 0 && size.y > 0)
+            byte[] surfacePng = TryReadSurfacePixels(window.position.position, size, out string reason);
+            if (surfacePng != null)
             {
-                byte[] surfacePng = TryReadSurfacePixels(window.position.position, size, windowName, 0);
-                if (surfacePng != null)
-                {
-                    result["image_base64"] = Convert.ToBase64String(surfacePng);
-                    result["format"] = "png";
-                    return;
-                }
+                result["image_base64"] = Convert.ToBase64String(surfacePng);
+                result["format"] = "png";
+                return;
             }
 
             bool hasHierarchy = result["ui_hierarchy"] != null && result["ui_hierarchy"].Type != JTokenType.Null;
             result["status"] = hasHierarchy ? "PartialSuccess" : "Failed";
-            result["message"] = "Window image capture could not be read from the editor surface.";
+            result["message"] = WindowImageFailure(windowName, reason);
         }
+
+        internal static string WindowImageFailure(string title, string reason) =>
+            $"Cannot capture '{title}': {reason}. For the game use unity_editor_controller(action=\"look\"); " +
+            "for UI Toolkit windows use include_hierarchy.";
     }
 }

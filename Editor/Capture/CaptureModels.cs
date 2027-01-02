@@ -80,6 +80,9 @@ namespace UnityMCP.Editor.Capture
         /// <summary>Gets or sets whether the Editor was in Play Mode when the picture was taken.</summary>
         public bool IsPlaying { get; set; }
 
+        /// <summary>Gets or sets whether the picture was taken in Play Mode while the Editor was paused.</summary>
+        public bool IsPaused { get; set; }
+
         /// <summary>Gets or sets optional stage timings when telemetry was requested.</summary>
         public CaptureTimings Timings { get; set; }
     }

@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -52,11 +55,98 @@ namespace UnityMCP.Editor
             if (p?["instance_id"] == null) throw new System.Exception("instance_id required");
             var go = MCPServerMethods.IdToObject(MCPServerMethods.ExtractId(p)) as GameObject;
             if (go == null) throw new System.Exception("Object not found");
+            var names = p["names"];
+            if (names != null && names.Type != JTokenType.Null) return DuplicateWithNames(go, ReadCopyNames(names));
             var copy = UnityEngine.Object.Instantiate(go, go.transform.parent);
             copy.name = go.name; // Remove "(Clone)" suffix
             Undo.RegisterCreatedObjectUndo(copy, "Duplicate Object");
             Selection.activeGameObject = copy;
             return new JObject { ["name"] = copy.name, ["instance_id"] = copy.GetRawId() };
+        }
+
+        private const int MaxCopies = 100;
+
+        // Plain exceptions: an ArgumentException would change the error code to -32602.
+        private static List<string> ReadCopyNames(JToken names)
+        {
+            if (!(names is JArray entries)) throw new System.Exception("names must be a list of texts. Nothing was changed.");
+            if (entries.Count == 0) throw new System.Exception("names needs at least one non-empty name. Nothing was changed.");
+            var result = new List<string>();
+            foreach (JToken entry in entries)
+            {
+                if (entry.Type != JTokenType.String || string.IsNullOrWhiteSpace((string)entry))
+                    throw new System.Exception($"Entry {result.Count + 1} of names is empty or not a text. Nothing was changed.");
+                result.Add((string)entry);
+            }
+            if (result.Count > MaxCopies)
+                throw new System.Exception($"names takes at most {MaxCopies} entries, this call has {result.Count}. Nothing was changed.");
+            return result;
+        }
+
+        /// <summary>One copy per name, directly after the source, as one Undo step of its own.</summary>
+        private static JToken DuplicateWithNames(GameObject go, List<string> names)
+        {
+            if (EditorUtility.IsPersistent(go))
+                throw new System.Exception($"'{go.name}' is part of an asset file, not of a scene. Use instantiate_prefab. Nothing was changed.");
+            // Not "has no parent": Unity can put an environment Canvas above the root of an open prefab.
+            var stage = PrefabStageUtility.GetPrefabStage(go);
+            if (stage != null && stage.prefabContentsRoot == go)
+                throw new System.Exception($"'{go.name}' is the root of the open prefab, and a prefab has only one root. Nothing was changed.");
+
+            // Instantiate does not keep the link to a prefab.
+            bool losesPrefabLink = go.GetComponentsInChildren<Transform>(true).Any(t => PrefabUtility.IsAnyPrefabInstanceRoot(t.gameObject));
+
+            // A change that is still waiting for its flush belongs to the step before this one.
+            Undo.FlushUndoRecordObjects();
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            List<GameObject> copies = MakeCopies(go, names);
+            foreach (GameObject copy in copies) Undo.RegisterCreatedObjectUndo(copy, "Duplicate Objects");
+            // The selection is an Undo record too. Set after the group is closed, it would be a step of its own.
+            Selection.activeGameObject = copies[0];
+            Undo.CollapseUndoOperations(group);
+            Undo.IncrementCurrentGroup();
+
+            var result = new JObject
+            {
+                ["status"] = "Success",
+                ["name"] = copies[0].name,
+                ["instance_id"] = copies[0].GetRawId(),
+                ["objects"] = new JArray(copies.Select(copy => new JObject
+                {
+                    ["name"] = copy.name,
+                    ["instance_id"] = copy.GetRawId(),
+                    ["path"] = GetObjectPath(new JObject { ["instance_id"] = copy.GetRawId() })["path"]
+                }))
+            };
+            if (losesPrefabLink) result["prefab_link"] = "lost";
+            return result;
+        }
+
+        // All or nothing: the list knows a copy before anything else can fail.
+        private static List<GameObject> MakeCopies(GameObject go, List<string> names)
+        {
+            int first = go.transform.GetSiblingIndex() + 1;
+            var copies = new List<GameObject>();
+            try
+            {
+                foreach (string name in names)
+                {
+                    var copy = UnityEngine.Object.Instantiate(go, go.transform.parent);
+                    copies.Add(copy);
+                    copy.name = name;
+                    // A copy of a root object starts in the active scene. The index counts within the scene, so move first.
+                    if (copy.scene != go.scene) SceneManager.MoveGameObjectToScene(copy, go.scene);
+                    copy.transform.SetSiblingIndex(first + copies.Count - 1);
+                }
+                return copies;
+            }
+            catch
+            {
+                foreach (GameObject copy in copies)
+                    if (copy != null) UnityEngine.Object.DestroyImmediate(copy);
+                throw;
+            }
         }
 
         /// <summary>Enables or disables a GameObject explicitly.</summary>
