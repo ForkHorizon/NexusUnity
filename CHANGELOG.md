@@ -11,7 +11,7 @@ All notable public changes to Nexus Unity are documented here.
 ### Fixed
 - Taking a picture while the Editor is paused no longer waits 8 seconds and fails with "GPU readback timed out". The picture shows changes made since the pause, and the game does not move. If the game has no single main camera, the action `look` says so instead of returning a picture that may be old, and `nexus.capture_game_view` sets `may_be_stale`. Its answer has `is_paused: true` while the Editor is paused.
 - `ui_capture_window_snapshot` and `capture_inspector_screenshot` say why a window could not be captured, for example because Unity is not the active application. Before, the reason was only in the Unity log (#98). They no longer write a warning to the Console for it.
-- macOS: asking for an image of an Editor window while the screen is locked or asleep no longer ends the whole Editor. The answer says that there are no pixels.
+- macOS: asking for an image of an Editor window or of the Inspector no longer ends the whole Editor while the screen is locked or asleep, or when the top-left corner of the window is not on the main display. The answer says that there are no pixels.
 
 ## [1.8.0] - 2027-01-02
 

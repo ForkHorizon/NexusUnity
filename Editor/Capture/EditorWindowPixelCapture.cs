@@ -77,7 +77,7 @@ namespace UnityMCP.Editor.Capture
 
             try
             {
-                byte[] png = ScreenGivesPixels() ? ReadScreenAsPng(screenPosition, size) : null;
+                byte[] png = ScreenGivesPixels(screenPosition, size) ? ReadScreenAsPng(screenPosition, size) : null;
                 if (png == null) reason = NoPixels;
                 return png;
             }
@@ -114,8 +114,22 @@ namespace UnityMCP.Editor.Capture
             }
         }
 
-        // While the Mac's screen is locked or asleep macOS gives no image, and ReadScreenPixel then ends the whole
-        // Editor with a failed assertion. So ask macOS for one pixel first, with the same call that Unity uses.
+        /// <summary>
+        /// Whether a window at this position can be read from the display with these bounds. ReadScreenPixel takes the
+        /// display that contains the position, and ends the whole Editor if there is none.
+        /// </summary>
+        internal static bool StartsOnDisplay(Vector2 screenPosition, Rect display) => display.Contains(screenPosition);
+
+        /// <summary>
+        /// The rectangle that ReadScreenPixel asks macOS for. It starts before the position, by half the size in
+        /// pixels, so it always contains the position. The scale is that of the display: 1, or 2 for Retina.
+        /// </summary>
+        internal static Rect ReadArea(Vector2 screenPosition, Vector2Int size, float scale) =>
+            new Rect(screenPosition - (Vector2)size / (2 * scale), size);
+
+        // ReadScreenPixel ends the whole Editor with a failed assertion if macOS gives it no image: while the screen is
+        // locked or asleep, or for a position on no display. So only a window that starts on the main display is read,
+        // and macOS is asked first for the same rectangle. Both scales are asked, to not depend on which one Unity uses.
 #if UNITY_EDITOR_OSX
         private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
 
@@ -129,19 +143,37 @@ namespace UnityMCP.Editor.Capture
         private static extern uint CGMainDisplayID();
 
         [DllImport(CoreGraphics)]
+        private static extern ScreenRect CGDisplayBounds(uint display);
+
+        [DllImport(CoreGraphics)]
         private static extern IntPtr CGDisplayCreateImageForRect(uint display, ScreenRect rect);
 
         [DllImport(CoreGraphics)]
         private static extern void CGImageRelease(IntPtr image);
 
-        private static bool ScreenGivesPixels()
+        private static bool ScreenGivesPixels(Vector2 screenPosition, Vector2Int size)
         {
-            IntPtr image = CGDisplayCreateImageForRect(CGMainDisplayID(), new ScreenRect { Width = 1, Height = 1 });
+            uint display = CGMainDisplayID();
+            return StartsOnDisplay(screenPosition, MainDisplayBounds())
+                && DisplayGivesImage(display, ReadArea(screenPosition, size, 1))
+                && DisplayGivesImage(display, ReadArea(screenPosition, size, 2));
+        }
+
+        internal static Rect MainDisplayBounds()
+        {
+            ScreenRect bounds = CGDisplayBounds(CGMainDisplayID());
+            return new Rect((float)bounds.X, (float)bounds.Y, (float)bounds.Width, (float)bounds.Height);
+        }
+
+        private static bool DisplayGivesImage(uint display, Rect area)
+        {
+            var rect = new ScreenRect { X = area.x, Y = area.y, Width = area.width, Height = area.height };
+            IntPtr image = CGDisplayCreateImageForRect(display, rect);
             CGImageRelease(image);
             return image != IntPtr.Zero;
         }
 #else
-        private static bool ScreenGivesPixels() => true;
+        private static bool ScreenGivesPixels(Vector2 screenPosition, Vector2Int size) => true;
 #endif
 
         private static bool IsPng(byte[] bytes)
