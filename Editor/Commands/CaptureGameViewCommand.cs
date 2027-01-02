@@ -191,6 +191,7 @@ namespace UnityMCP.Editor.Commands
                 Source = captured.Source,
                 MayBeStale = captured.MayBeStale,
                 IsPlaying = captured.IsPlaying,
+                IsPaused = captured.IsPaused,
                 AcquisitionMs = timings.SourceAcquireMs,
                 SubmitMs = timings.ReadbackSubmitMs,
                 WaitMs = timings.SubmitToDoneMs,

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from . import _transport
 from .routes_base import JsonObject, JsonRpcResponse, _compact, _first_present, _invalid_action
+from .routes_editor import _route_look
+
+_GAME_VIEW_TITLES = ("Game", "Game View")
 
 
 def _dispatch_ui_inspect(action: str | None, args: JsonObject) -> JsonRpcResponse | None:
@@ -39,6 +42,24 @@ def _dispatch_ui_inspect(action: str | None, args: JsonObject) -> JsonRpcRespons
     return None
 
 
+def _route_window_snapshot(args: JsonObject) -> JsonRpcResponse:
+    """A snapshot of one window. A picture of the Game view is taken by the action look, which works in the background."""
+    if args.get("window_title") in _GAME_VIEW_TITLES and args.get("include_image") is not False:
+        return _route_look(_compact({"delivery": args.get("delivery")}))
+    return _transport.call_unity(
+        "ui_capture_window_snapshot",
+        _compact(
+            {
+                "window_title": args.get("window_title"),
+                "include_image": args.get("include_image"),
+                "include_hierarchy": args.get("include_hierarchy"),
+                "max_depth": args.get("max_depth"),
+                "max_elements": _first_present(args.get("max_elements"), args.get("max_results")),
+            }
+        ),
+    )
+
+
 def _dispatch_ui_layout_and_input(action: str | None, args: JsonObject) -> JsonRpcResponse | None:
     if action == "get_window_rect":
         return _transport.call_unity("ui_get_window_rect", {"window_title": args.get("window_title")})
@@ -56,18 +77,7 @@ def _dispatch_ui_layout_and_input(action: str | None, args: JsonObject) -> JsonR
             ),
         )
     if action == "capture_window_snapshot":
-        return _transport.call_unity(
-            "ui_capture_window_snapshot",
-            _compact(
-                {
-                    "window_title": args.get("window_title"),
-                    "include_image": args.get("include_image"),
-                    "include_hierarchy": args.get("include_hierarchy"),
-                    "max_depth": args.get("max_depth"),
-                    "max_elements": _first_present(args.get("max_elements"), args.get("max_results")),
-                }
-            ),
-        )
+        return _route_window_snapshot(args)
     if action == "click":
         return _transport.call_unity(
             "ui_click", {"window_title": args.get("window_title"), "element_name": args.get("element_name")}

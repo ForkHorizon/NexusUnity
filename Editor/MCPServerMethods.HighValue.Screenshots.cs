@@ -56,11 +56,12 @@ namespace UnityMCP.Editor
             }
 
             // 2. Fallback to surface pixel read
+            string reason = null;
             for (int attempt = 0; attempt < ScreenshotAttempts; attempt++)
             {
                 if (attempt > 0) WaitForCaptureFrame();
 
-                byte[] png = TryReadSurfacePixels(inspector.position.position, size, "Inspector", attempt);
+                byte[] png = TryReadSurfacePixels(inspector.position.position, size, out reason);
                 if (png == null) continue;
 
                 stopwatch.Stop();
@@ -69,7 +70,7 @@ namespace UnityMCP.Editor
             }
 
             stopwatch.Stop();
-            return CreateScreenshotResult(false, "Inspector screenshot could not be read from the editor surface.",
+            return CreateScreenshotResult(false, $"Inspector screenshot could not be read from the editor surface: {reason}.",
                 new ScreenshotPayload(null, size, layout), stopwatch.Elapsed.TotalMilliseconds);
         }
 
@@ -183,9 +184,9 @@ namespace UnityMCP.Editor
             return Capture.EditorWindowPixelCapture.EncodeRenderTextureToPng(rt);
         }
 
-        private static byte[] TryReadSurfacePixels(Vector2 screenPosition, Vector2Int size, string windowName, int attempt)
+        private static byte[] TryReadSurfacePixels(Vector2 screenPosition, Vector2Int size, out string reason)
         {
-            return Capture.EditorWindowPixelCapture.TryReadSurfacePixels(screenPosition, size, windowName, attempt);
+            return Capture.EditorWindowPixelCapture.TryReadSurfacePixels(screenPosition, size, out reason);
         }
 
         private static void WaitForCaptureFrame()

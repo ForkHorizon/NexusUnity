@@ -59,7 +59,10 @@ UI_AUTOMATION_TOOL: JsonObject = {
                 "required": ["action", "window_title"],
             },
             {
-                "description": "Capture a screenshot and/or UI hierarchy snapshot of a window",
+                "description": (
+                    "Rect and UI hierarchy of an editor window; include_image adds a PNG, only while Unity is in "
+                    "front. Game gives a picture of the game"
+                ),
                 "properties": {
                     "action": {"const": "capture_window_snapshot"},
                     "window_title": {"type": "string"},

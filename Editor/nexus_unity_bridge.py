@@ -145,10 +145,15 @@ def _parse_cli_args(argv: list[str]) -> tuple[str, dict[str, Any]]:
     return ns.tool_name, args
 
 
+# The tools and actions that can answer with a picture as base64 or as a file.
+_PICTURE_ACTIONS = {("editor_controller", "look"), ("ui_automation", "capture_window_snapshot")}
+
+
 def _run_cli_mode() -> None:
     """Direct command execution: `nexus_unity_bridge.py <tool> key=value ...`."""
     method, args = _parse_cli_args(sys.argv[1:])
-    if method == "editor_controller" and args.get("action") == "look" and args.get("delivery") is None:
+    takes_picture = (method, str(args.get("action"))) in _PICTURE_ACTIONS
+    if takes_picture and args.get("delivery") is None:
         args["delivery"] = "file"  # A terminal cannot show base64, so name a file instead.
     logger.debug("CLI Mode: Calling %s with %s", method, args)
     print(json.dumps(route_tool(method, args), indent=2))
