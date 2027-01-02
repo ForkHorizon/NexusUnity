@@ -304,5 +304,44 @@ class SetPropertyRouteTests(unittest.TestCase):
                     mock_call_unity.assert_not_called()
 
 
+class DuplicateRoutingTests(unittest.TestCase):
+    def _route(self, answer: dict[str, Any], **args: Any) -> tuple[dict[str, Any], Mock]:
+        with patch("nexus_bridge._transport.call_unity", return_value=answer) as mock_call_unity:
+            response = routing.route_tool("hierarchy_manager", {"action": "duplicate", "instance_id": 42, **args})
+        return response, mock_call_unity
+
+    def test_duplicate_forwards_names(self) -> None:
+        copies = [{"name": "Row 2", "instance_id": -1200}, {"name": "Row 3", "instance_id": -1260}]
+        answer = {"result": {"status": "Success", **copies[0], "objects": copies}}
+        response, mock_call_unity = self._route(answer, names=["Row 2", "Row 3"])
+        self.assertEqual(answer, response)
+        mock_call_unity.assert_called_once_with("duplicate_object", {"instance_id": 42, "names": ["Row 2", "Row 3"]})
+
+        refusal = {"error": {"code": -32000, "message": "names needs at least one non-empty name."}}
+        response, mock_call_unity = self._route(refusal, names=[])
+        self.assertEqual(refusal, response)
+        mock_call_unity.assert_called_once_with("duplicate_object", {"instance_id": 42, "names": []})
+
+    def test_duplicate_names_with_an_old_package_is_an_error(self) -> None:
+        old_answer = {"result": {"name": "Row 1", "instance_id": -1200}}
+        response, _ = self._route(old_answer, names=["Row 2", "Row 3"])
+        message = (
+            "This Unity package does not know 'names'. It made ONE copy, 'Row 1' (instance_id -1200), and no other. "
+            "Rename or destroy it, and update the package."
+        )
+        self.assertEqual({"error": {"code": -32000, "message": message}}, response)
+
+        self.assertEqual(old_answer, self._route(old_answer)[0])
+        for answer in ({"result": {}}, {"error": {"code": -32000, "message": "Object not found"}}):
+            with self.subTest(answer=answer):
+                self.assertEqual(answer, self._route(answer, names=["Row 2"])[0])
+
+    def test_duplicate_omits_absent_names(self) -> None:
+        for extra in ({}, {"names": None}):
+            with self.subTest(extra=extra):
+                _, mock_call_unity = self._route({"result": {"name": "Row 1", "instance_id": -1200}}, **extra)
+                mock_call_unity.assert_called_once_with("duplicate_object", {"instance_id": 42})
+
+
 if __name__ == "__main__":
     unittest.main()
