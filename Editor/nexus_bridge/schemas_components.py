@@ -258,8 +258,18 @@ ASSET_MANAGER_TOOL: JsonObject = {
                 "required": ["action", "instance_id"],
             },
             {
-                "description": "Revert all prefab instance overrides to match the prefab asset",
-                "properties": {"action": {"const": "revert_overrides"}, "instance_id": {"type": "integer"}},
+                "description": "List the overrides of a prefab instance",
+                "properties": {"action": {"const": "list_overrides"}, "instance_id": {"type": "integer"}},
+                "required": ["action", "instance_id"],
+            },
+            {
+                "description": "Revert one override (property_path from list_overrides), or all of them without property_path",
+                "properties": {
+                    "action": {"const": "revert_overrides"},
+                    "instance_id": {"type": "integer"},
+                    "component_name": {"type": "string"},
+                    "property_path": {"type": "string"},
+                },
                 "required": ["action", "instance_id"],
             },
         ],

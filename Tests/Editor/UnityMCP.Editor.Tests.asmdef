@@ -2,6 +2,7 @@
     "name": "UnityMCP.Editor.Tests",
     "references": [
         "UnityMCP.Editor",
+        "UnityMCP.Tests.Probes",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

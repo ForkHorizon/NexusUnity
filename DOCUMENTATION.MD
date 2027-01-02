@@ -212,7 +212,7 @@ PlayerPrefs cleanup should use specific disposable keys. `unity_playerprefs_mana
 - Required release docs: `SECURITY.md`, `CONTRIBUTING.md`, and `RELEASE.md`.
 - Repository funding metadata lives in `.github/FUNDING.yml` and configures the GitHub Sponsor button for `Daliys`.
 - Do not ship generated caches, local agent folders, `.jules/`, `.DS_Store`, Python bytecode, or native bridge binaries without corresponding source and build instructions.
-- Package EditMode tests live in `Tests/Editor` with an asmdef guarded by `UNITY_INCLUDE_TESTS`, so consumers compile them only when the package is listed in `testables`. Keep any other contributor tooling under Unity-ignored `~` folders without `.meta` files; Unity does not import those folders, and root `~.meta` entries break immutable PackageCache installs.
+- Package EditMode tests live in `Tests/Editor`, and test components that a prefab must be able to hold live in `Tests/Probes`. Each folder has an asmdef guarded by `UNITY_INCLUDE_TESTS`, so consumers compile them only when the package is listed in `testables`. Keep any other contributor tooling under Unity-ignored `~` folders without `.meta` files; Unity does not import those folders, and root `~.meta` entries break immutable PackageCache installs.
 - Do not declare Unity Project Auditor packages as Nexus dependencies. Nexus audit support uses reflection when a host project explicitly installs compatible Project Auditor rules; direct dependencies can add duplicate immutable `.meta` GUID warnings or no-module Console spam during clean installs.
 
 ## Development Versioning Policy

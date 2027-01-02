@@ -4,6 +4,19 @@ All notable public changes to Nexus Unity are documented here.
 
 ## [Unreleased]
 
+### Added
+- `unity_asset_manager` has the action `list_overrides`, and `revert_overrides` takes `property_path` (with `component_name` where needed) to revert one override and keep the others. It also takes back one value inside a `[SerializeReference]` object, by the listed path or by the path of the field, or a whole reference or list of references; overrides of an object that another field holds too stay. If objects further below the reverted field are overridden too, such a revert is refused while the instance has overrides on a missing script, object or asset, because Unity would destroy them. One part of a rotation is refused, because the other parts would change too: revert the whole rotation. With an older package the bridge refuses this call, because that package would revert the whole instance. Scripts that send `revert_prefab_overrides` themselves (HTTP, `batch_execute`) to an older package have no such guard: update the package first.
+
+### Changed
+- **Breaking:** `apply_prefab_overrides`, `revert_prefab_overrides` and `get_prefab_overrides` leave out Unity's default overrides (position, rotation and name of the instance root) and count them in `default_overrides`. `has_overrides` is now false when nothing else is overridden. Rows name the scene object (`instance_id`, `object`), and `added_game_objects` and `removed_game_objects` are new.
+- Reverting a prefab instance can be undone, added components and objects included.
+- **Breaking:** `apply_prefab_overrides`, and `revert_prefab_overrides` without `property_path`, need the id of the root of the prefab instance. The id of a child used to act on the whole outer instance; it is an error now that names the root.
+- `apply_prefab_overrides` and `revert_prefab_overrides`, and the actions `apply_overrides` and `revert_overrides`, refuse an argument they do not know, an instance inside a prefab file and an instance whose prefab file is missing.
+
+### Fixed
+- `apply_prefab_overrides` and `revert_prefab_overrides` answer with the overrides that are left. They used to return the list from before the action.
+- The three prefab override methods name an `instance_id` that no longer exists, instead of a Unity-internal error (#68).
+
 ## [1.8.0] - 2027-01-02
 
 ### Upgrade notes
