@@ -250,6 +250,8 @@ If no object has the id `-1202`, the answer is:
    {"index": 1, "ok": false, "error": "Object not found"}]}
 ```
 
+`duplicate` with `names` (1 to 100 texts) makes one copy per name, directly after the source and in this order, as one Undo step. It returns the copies in `objects` (`name`, `instance_id`, `path`); `name` and `instance_id` at the top are the first copy. A copy of a prefab instance is a plain object: the answer then has `prefab_link: "lost"`. Without `names` it makes one copy with the name of the source, as the last child. The raw method `duplicate_object` behaves the same.
+
 ### `unity_component_manager`
 Actions: `add`, `remove`, `inspect`, `read_fields`, `get_schema`, `update_properties`, `set_property`, `set_enabled`.
 
